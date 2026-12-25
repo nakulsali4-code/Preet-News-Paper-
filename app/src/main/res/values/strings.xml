@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">PREET NEWS</string>
+    <string name="brand_title">PREET NEWS PAPER</string>
+    <string name="welcome_subtitle">પ્રીત ન્યૂઝ પેપરમાં આપનું સ્વાગત છે</string>
+    <string name="cd_app_logo">Preet News Paper logo</string>
+    <string name="cd_logout">Logout</string>
+    <string name="cd_edit">Edit</string>
+    <string name="cd_delete">Delete</string>
+    <string name="cd_share">Share</string>
+    <string name="cd_download">Download</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_history">History</string>
+    <string name="cd_refresh">Refresh</string>
+    <string name="cd_mark_seen">Mark as seen</string>
+    <string name="cd_expand">Expand or collapse</string>
+    <string name="cd_calendar">Pick date</string>
+    <string name="cd_time">Pick time</string>
+    <string name="cd_lock">Toggle password visibility</string>
+    <string name="cd_notes">Owner notes and reminders</string>
+</resources>

@@ -1,0 +1,56 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Brand colors — Royal Navy & Amber Gold matching PREET NEWS PAPER identity
+val RoyalNavy = Color(0xFF0F4C81)
+val RoyalNavyDark = Color(0xFF0A355C)
+val RoyalNavyLight = Color(0xFF1A66A8)
+val AmberGold = Color(0xFFF59E0B)
+val AmberSoft = Color(0xFFFEF3C7)
+val EmeraldGreen = Color(0xFF15803D)
+val EmeraldDark = Color(0xFF14532D)
+val EmeraldSoft = Color(0xFFECFDF5)
+val CrimsonRed = Color(0xFFDC2626)
+val CrimsonSoft = Color(0xFFFEE2E2)
+val SlateBg = Color(0xFFF1F5F9)
+val SlateCard = Color(0xFFFFFFFF)
+val SlateBorder = Color(0xFFCBD5E1)
+val SlateText = Color(0xFF0F172A)
+val SlateMuted = Color(0xFF64748B)
+val SkySoft = Color(0xFFF0F9FF)
+val SkyBorder = Color(0xFF7DD3FC)
+val VioletSoft = Color(0xFFF5F3FF)
+val VioletBorder = Color(0xFFC4B5FD)
+val VioletText = Color(0xFF4C1D95)
+val OrangeDiff = Color(0xFFFB923C)
+val OrangeDiffBorder = Color(0xFFC2410C)
+
+// Paper Category colors (exact match with v32 HTML)
+val CatColorGJ = Color(0xFFDC2626)
+val CatColorDB = Color(0xFF2563EB)
+val CatColorS = Color(0xFF16A34A)
+val CatColorTIMES = Color(0xFF7C3AED)
+val CatColorET = Color(0xFFEA580C)
+val CatColorMITR = Color(0xFF0D9488)
+
+fun paperCategoryColor(category: String): Color = when (category) {
+    "GJ" -> CatColorGJ
+    "DB" -> CatColorDB
+    "S" -> CatColorS
+    "TIMES" -> CatColorTIMES
+    "ET" -> CatColorET
+    "MITR" -> CatColorMITR
+    else -> RoyalNavy
+}
+
+// Vibrant login gradient colors matching v32
+val LoginRainbowColors = listOf(
+    Color(0xFFE11D48),
+    Color(0xFFF97316),
+    Color(0xFFEAB308),
+    Color(0xFF22C55E),
+    Color(0xFF06B6D4),
+    Color(0xFF6366F1),
+    Color(0xFFA855F7)
+)

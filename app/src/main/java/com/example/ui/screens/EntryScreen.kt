@@ -1,0 +1,975 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.AppConstants
+import com.example.data.Building
+import com.example.data.BusinessLogic
+import com.example.data.PaperEntry
+import com.example.ui.AppUiState
+import com.example.ui.components.DatePickerField
+import com.example.ui.components.PaperToggleChip
+import com.example.ui.theme.AmberGold
+import com.example.ui.theme.AmberSoft
+import com.example.ui.theme.CrimsonRed
+import com.example.ui.theme.EmeraldDark
+import com.example.ui.theme.EmeraldGreen
+import com.example.ui.theme.RoyalNavy
+import com.example.ui.theme.SkySoft
+import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.SlateMuted
+import com.example.ui.theme.SlateText
+
+private enum class EntryMode { NONE, NEW, TOGGLE, HISTORY, PHOTO }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EntryScreen(
+    state: AppUiState,
+    onAddSociety: (name: String, line: String) -> Building?,
+    onAddBuilding: (name: String, line: String, type: String, wingsRaw: String, floors: Int) -> Building?,
+    onAddWings: (buildingId: String, wingsRaw: String) -> Unit,
+    onSaveEntries: (
+        editId: String?,
+        entryDate: String,
+        lineName: String,
+        buildingId: String,
+        wing: String,
+        rawHouseInput: String,
+        selectedPapers: List<String>,
+        isStop: Boolean,
+        resumeDate: String?,
+        custName: String,
+        custMobile: String
+    ) -> Boolean,
+    onStartEdit: (PaperEntry) -> Unit,
+    onClearEdit: () -> Unit,
+    onDeleteEntry: (String) -> Unit,
+    onDeleteHouse: (buildingId: String, houseNumber: String) -> Unit,
+    onGeneratePhoto: (lineName: String, targetBuildingId: String?) -> Unit,
+    onClearPhoto: () -> Unit,
+    onShowToast: (String, Boolean) -> Unit
+) {
+    val db = state.db
+    val activeLine = state.activeLine()
+    val hasSocieties = activeLine == AppConstants.LINE_SOCIETY || activeLine == AppConstants.LINE_GOLDEN
+
+    var mode by remember { mutableStateOf(EntryMode.NONE) }
+    var editId by remember { mutableStateOf<String?>(null) }
+    var entryDate by remember { mutableStateOf(BusinessLogic.todayIso()) }
+    var toggleAction by remember { mutableStateOf("બંધ") } // "બંધ" or "resume"
+    var resumeDate by remember { mutableStateOf("") }
+    var selectedBuildingId by remember { mutableStateOf("") }
+    var selectedWing by remember { mutableStateOf("") }
+    var houseInput by remember { mutableStateOf("") }
+    var pickedHouseForToggle by remember { mutableStateOf("") }
+    var custName by remember { mutableStateOf("") }
+    var custMobile by remember { mutableStateOf("") }
+    val selectedPapers = remember { mutableStateListOf<String>() }
+
+    // Inline add forms
+    var showNewSocietyForm by remember { mutableStateOf(false) }
+    var newSocietyName by remember { mutableStateOf("") }
+    var showNewBuildingForm by remember { mutableStateOf(false) }
+    var newBldgName by remember { mutableStateOf("") }
+    var newBldgType by remember { mutableStateOf("building") }
+    var newBldgWings by remember { mutableStateOf("") }
+    var newBldgFloors by remember { mutableStateOf("10") }
+    var showNewWingForm by remember { mutableStateOf(false) }
+    var newWingInput by remember { mutableStateOf("") }
+
+    // Load editing entry when triggered from Dashboard/History
+    LaunchedEffect(state.editingEntry) {
+        val e = state.editingEntry ?: return@LaunchedEffect
+        mode = if (e.isStopped) EntryMode.TOGGLE else EntryMode.NEW
+        editId = e.entryId
+        entryDate = e.entryDate
+        toggleAction = if (e.isStopped) "બંધ" else "resume"
+        resumeDate = ""
+        selectedBuildingId = e.buildingId
+        selectedWing = ""
+        houseInput = e.houseNumber
+        pickedHouseForToggle = e.houseNumber
+        val (cName, cMob) = BusinessLogic.customerInfoOf(db, e.buildingId, e.houseNumber)
+        custName = cName
+        custMobile = cMob
+        selectedPapers.clear()
+        selectedPapers.addAll(e.activeOrStoppedPapers())
+        showNewSocietyForm = false
+        showNewBuildingForm = false
+        showNewWingForm = false
+    }
+
+    val linePlaces = remember(db.buildings, db.paperEntries, activeLine, mode) {
+        val all = db.buildings.filter { it.lineName == activeLine }
+        val filtered = if (mode == EntryMode.TOGGLE) {
+            all.filter { b -> db.paperEntries.any { it.buildingId == b.buildingId } }
+        } else all
+        filtered.sortedWith(compareBy({ it.type }, { it.buildingName.lowercase() }))
+    }
+
+    LaunchedEffect(linePlaces, mode) {
+        if (selectedBuildingId.isBlank() || linePlaces.none { it.buildingId == selectedBuildingId }) {
+            selectedBuildingId = linePlaces.firstOrNull()?.buildingId.orEmpty()
+        }
+    }
+
+    val currentBuilding = remember(linePlaces, selectedBuildingId) {
+        linePlaces.firstOrNull { it.buildingId == selectedBuildingId }
+    }
+
+    val availableHousesForToggle = remember(db.paperEntries, selectedBuildingId, selectedWing, toggleAction, mode) {
+        if (mode != EntryMode.TOGGLE || selectedBuildingId.isBlank()) emptyList()
+        else {
+            BusinessLogic.computeHouseStates(db.paperEntries.filter { it.buildingId == selectedBuildingId })
+                .filter { st ->
+                    val eligible = if (toggleAction == "બંધ") st.active else st.stopped
+                    eligible.isNotEmpty() && (selectedWing.isBlank() || st.houseNumber.startsWith("$selectedWing-"))
+                }
+        }
+    }
+
+    val allowedPapers = remember(availableHousesForToggle, pickedHouseForToggle, toggleAction, mode) {
+        if (mode != EntryMode.TOGGLE) null
+        else {
+            val st = availableHousesForToggle.firstOrNull { it.houseNumber == pickedHouseForToggle }
+            if (st == null) emptyList()
+            else if (toggleAction == "બંધ") st.active else st.stopped
+        }
+    }
+
+    fun resetForm() {
+        editId = null
+        onClearEdit()
+        entryDate = BusinessLogic.todayIso()
+        resumeDate = ""
+        houseInput = ""
+        pickedHouseForToggle = ""
+        custName = ""
+        custMobile = ""
+        selectedPapers.clear()
+        showNewSocietyForm = false
+        showNewBuildingForm = false
+        showNewWingForm = false
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Top 4-button mode bar (exact v32 layout)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ModeButton(
+                        text = "📝 નવી એન્ટ્રી",
+                        selected = mode == EntryMode.NEW,
+                        containerColor = RoyalNavy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("entry_mode_new"),
+                        onClick = {
+                            if (mode == EntryMode.NEW && editId == null) {
+                                mode = EntryMode.NONE
+                            } else {
+                                resetForm()
+                                mode = EntryMode.NEW
+                            }
+                        }
+                    )
+                    ModeButton(
+                        text = "🔄 ચાલુ / બંધ",
+                        selected = mode == EntryMode.TOGGLE,
+                        containerColor = Color(0xFF1E293B),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("entry_mode_toggle"),
+                        onClick = {
+                            if (mode == EntryMode.TOGGLE && editId == null) {
+                                mode = EntryMode.NONE
+                            } else {
+                                resetForm()
+                                toggleAction = "બંધ"
+                                mode = EntryMode.TOGGLE
+                            }
+                        }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ModeButton(
+                        text = "📜 ઇતિહાસ",
+                        selected = mode == EntryMode.HISTORY,
+                        containerColor = AmberGold,
+                        contentColor = SlateText,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("entry_mode_history"),
+                        onClick = {
+                            mode = if (mode == EntryMode.HISTORY) EntryMode.NONE else EntryMode.HISTORY
+                        }
+                    )
+                    ModeButton(
+                        text = "📷 લાઇન ફોટો",
+                        selected = mode == EntryMode.PHOTO,
+                        containerColor = EmeraldGreen,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("entry_mode_photo"),
+                        onClick = {
+                            mode = if (mode == EntryMode.PHOTO) EntryMode.NONE else EntryMode.PHOTO
+                        }
+                    )
+                }
+            }
+        }
+
+        // Welcome hint when no mode is selected
+        if (mode == EntryMode.NONE) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, SlateBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = activeLine,
+                            color = RoyalNavy,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "ઉપરથી નવી એન્ટ્રી, ચાલુ/બંધ, ઇતિહાસ અથવા લાઇન ફોટો પસંદ કરો.",
+                            color = SlateMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+
+        // Entry Form (New OR Stop/Resume)
+        if (mode == EntryMode.NEW || mode == EntryMode.TOGGLE) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, SlateBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Form header
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = when {
+                                    editId != null -> "એન્ટ્રી સુધારો ($editId)"
+                                    mode == EntryMode.TOGGLE -> "પેપર ચાલુ / બંધ"
+                                    else -> "નવી પેપર એન્ટ્રી"
+                                },
+                                color = RoyalNavy,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Surface(
+                                color = SkySoft,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "કુલ: ${selectedPapers.size}",
+                                    color = RoyalNavy,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        // Prominent Save / Reset buttons at the top (matching v29)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    val isStop = mode == EntryMode.TOGGLE && toggleAction == "બંધ"
+                                    val finalHouse = if (mode == EntryMode.TOGGLE) pickedHouseForToggle else houseInput
+                                    val ok = onSaveEntries(
+                                        editId,
+                                        entryDate,
+                                        activeLine,
+                                        selectedBuildingId,
+                                        if (mode == EntryMode.TOGGLE) "" else selectedWing,
+                                        finalHouse,
+                                        selectedPapers.toList(),
+                                        isStop,
+                                        if (isStop && resumeDate.isNotBlank()) resumeDate else null,
+                                        custName,
+                                        custMobile
+                                    )
+                                    if (ok) {
+                                        resetForm()
+                                        mode = EntryMode.NONE
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1.4f)
+                                    .heightIn(min = 50.dp)
+                                    .testTag("entry_save_button")
+                            ) {
+                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("એન્ટ્રી સેવ કરો", fontWeight = FontWeight.ExtraBold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    resetForm()
+                                    mode = EntryMode.NONE
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(0.7f)
+                                    .heightIn(min = 50.dp)
+                            ) {
+                                Text("રદ", fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        // Toggle mode selector (Stop vs Resume)
+                        if (mode == EntryMode.TOGGLE) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        toggleAction = "બંધ"
+                                        pickedHouseForToggle = ""
+                                        selectedPapers.clear()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (toggleAction == "બંધ") CrimsonRed else Color(0xFFE2E8F0),
+                                        contentColor = if (toggleAction == "બંધ") Color.White else SlateText
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                ) {
+                                    Text("⛔ પેપર બંધ", fontWeight = FontWeight.ExtraBold)
+                                }
+                                Button(
+                                    onClick = {
+                                        toggleAction = "resume"
+                                        pickedHouseForToggle = ""
+                                        selectedPapers.clear()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (toggleAction == "resume") EmeraldDark else Color(0xFFE2E8F0),
+                                        contentColor = if (toggleAction == "resume") Color.White else SlateText
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                ) {
+                                    Text("▶️ પેપર ચાલુ", fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
+
+                        // Date picker + future date reminder hint
+                        DatePickerField(
+                            label = "તારીખ (Entry Date) *",
+                            dateIso = entryDate,
+                            onDateSelected = { entryDate = it },
+                            testTag = "entry_date_field"
+                        )
+                        if (entryDate > BusinessLogic.todayIso()) {
+                            Text(
+                                text = "⏰ ભવિષ્યની તારીખ: એ તારીખ પહેલાં લાઇનના સ્ટાફને રિમાઇન્ડર દેખાશે.",
+                                color = Color(0xFF92400E),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        // Building / Society / Shop Dropdown
+                        var placeMenuExpanded by remember { mutableStateOf(false) }
+                        ExposedDropdownMenuBox(
+                            expanded = placeMenuExpanded,
+                            onExpandedChange = { placeMenuExpanded = !placeMenuExpanded }
+                        ) {
+                            val displayName = currentBuilding?.let { b ->
+                                val prefix = when (b.type) {
+                                    "society" -> "🏘️ "
+                                    "shop" -> "🏪 "
+                                    else -> "🏢 "
+                                }
+                                "$prefix${b.buildingName}"
+                            } ?: if (showNewSocietyForm) "➕ નવી સોસાયટી ઉમેરો"
+                            else if (showNewBuildingForm) "➕ નવું બિલ્ડિંગ / દુકાન ઉમેરો"
+                            else "-- પસંદ કરો --"
+
+                            OutlinedTextField(
+                                value = displayName,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("સોસાયટી / બિલ્ડિંગ / દુકાન *") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(placeMenuExpanded) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                    .fillMaxWidth()
+                                    .testTag("entry_building_dropdown")
+                            )
+                            ExposedDropdownMenu(
+                                expanded = placeMenuExpanded,
+                                onDismissRequest = { placeMenuExpanded = false }
+                            ) {
+                                linePlaces.forEach { b ->
+                                    val prefix = when (b.type) {
+                                        "society" -> "🏘️ "
+                                        "shop" -> "🏪 "
+                                        else -> "🏢 "
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("$prefix${b.buildingName}", fontWeight = FontWeight.Bold) },
+                                        onClick = {
+                                            selectedBuildingId = b.buildingId
+                                            selectedWing = ""
+                                            pickedHouseForToggle = ""
+                                            showNewSocietyForm = false
+                                            showNewBuildingForm = false
+                                            placeMenuExpanded = false
+                                        }
+                                    )
+                                }
+                                if (mode == EntryMode.NEW) {
+                                    HorizontalDivider()
+                                    if (hasSocieties) {
+                                        DropdownMenuItem(
+                                            text = { Text("➕ નવી સોસાયટી ઉમેરો", fontWeight = FontWeight.ExtraBold, color = RoyalNavy) },
+                                            onClick = {
+                                                showNewSocietyForm = true
+                                                showNewBuildingForm = false
+                                                placeMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (activeLine == AppConstants.LINE_GOLDEN) "➕ નવું બિલ્ડિંગ / દુકાન ઉમેરો" else "➕ નવું બિલ્ડિંગ ઉમેરો",
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = RoyalNavy
+                                            )
+                                        },
+                                        onClick = {
+                                            showNewBuildingForm = true
+                                            showNewSocietyForm = false
+                                            placeMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Inline New Society Form
+                        if (showNewSocietyForm) {
+                            Surface(
+                                color = AmberSoft,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, AmberGold),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("નવી સોસાયટી ઉમેરો", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                        OutlinedButton(
+                                            onClick = { showNewSocietyForm = false },
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = newSocietyName,
+                                        onValueChange = { newSocietyName = it },
+                                        label = { Text("સોસાયટીનું નામ") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Button(
+                                        onClick = {
+                                            val added = onAddSociety(newSocietyName, activeLine)
+                                            if (added != null) {
+                                                selectedBuildingId = added.buildingId
+                                                newSocietyName = ""
+                                                showNewSocietyForm = false
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Text("સોસાયટી સેવ કરો", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Inline New Building / Shop Form
+                        if (showNewBuildingForm) {
+                            Surface(
+                                color = AmberSoft,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, AmberGold),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("નવું બિલ્ડિંગ / દુકાન ઉમેરો", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                        OutlinedButton(
+                                            onClick = { showNewBuildingForm = false },
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    if (activeLine == AppConstants.LINE_GOLDEN) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                onClick = { newBldgType = "building" },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (newBldgType == "building") RoyalNavy else Color.White,
+                                                    contentColor = if (newBldgType == "building") Color.White else SlateText
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                            ) {
+                                                Text("🏢 બિલ્ડિંગ", fontSize = 12.sp)
+                                            }
+                                            Button(
+                                                onClick = { newBldgType = "shop" },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (newBldgType == "shop") RoyalNavy else Color.White,
+                                                    contentColor = if (newBldgType == "shop") Color.White else SlateText
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                            ) {
+                                                Text("🏪 દુકાન", fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = newBldgName,
+                                        onValueChange = { newBldgName = it },
+                                        label = { Text("નામ") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    if (newBldgType != "shop") {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(
+                                                value = newBldgWings,
+                                                onValueChange = { newBldgWings = it.uppercase() },
+                                                label = { Text("વિંગ: A,B,C") },
+                                                singleLine = true,
+                                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.weight(1.2f)
+                                            )
+                                            OutlinedTextField(
+                                                value = newBldgFloors,
+                                                onValueChange = { newBldgFloors = it },
+                                                label = { Text("કુલ માળ") },
+                                                singleLine = true,
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.weight(0.8f)
+                                            )
+                                        }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val added = onAddBuilding(
+                                                newBldgName,
+                                                activeLine,
+                                                if (activeLine == AppConstants.LINE_GOLDEN) newBldgType else "building",
+                                                newBldgWings,
+                                                newBldgFloors.toIntOrNull() ?: 1
+                                            )
+                                            if (added != null) {
+                                                selectedBuildingId = added.buildingId
+                                                selectedWing = ""
+                                                newBldgName = ""
+                                                newBldgWings = ""
+                                                showNewBuildingForm = false
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = RoyalNavy),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Text("બિલ્ડિંગ સેવ કરો", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Wing dropdown (only for non-society, non-shop buildings)
+                        if (currentBuilding != null && currentBuilding.type != "society" && currentBuilding.type != "shop") {
+                            var wingExpanded by remember { mutableStateOf(false) }
+                            val wings = currentBuilding.wings
+                            ExposedDropdownMenuBox(
+                                expanded = wingExpanded,
+                                onExpandedChange = { wingExpanded = !wingExpanded }
+                            ) {
+                                OutlinedTextField(
+                                    value = if (selectedWing.isBlank()) "-- વિંગ (હોય તો) --" else "વિંગ $selectedWing",
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("વિંગ (Wing)") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(wingExpanded) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                        .fillMaxWidth()
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = wingExpanded,
+                                    onDismissRequest = { wingExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("બધી / વિંગ વગર") },
+                                        onClick = {
+                                            selectedWing = ""
+                                            pickedHouseForToggle = ""
+                                            showNewWingForm = false
+                                            wingExpanded = false
+                                        }
+                                    )
+                                    wings.forEach { w ->
+                                        DropdownMenuItem(
+                                            text = { Text("વિંગ $w", fontWeight = FontWeight.Bold) },
+                                            onClick = {
+                                                selectedWing = w
+                                                pickedHouseForToggle = ""
+                                                showNewWingForm = false
+                                                wingExpanded = false
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("➕ નવી વિંગ ઉમેરો", color = RoyalNavy, fontWeight = FontWeight.Bold) },
+                                        onClick = {
+                                            showNewWingForm = true
+                                            wingExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+
+                            if (showNewWingForm) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = newWingInput,
+                                        onValueChange = { newWingInput = it.uppercase() },
+                                        label = { Text("નવી વિંગ: A, B") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Button(
+                                        onClick = {
+                                            onAddWings(currentBuilding.buildingId, newWingInput)
+                                            val firstAdded = newWingInput.uppercase()
+                                                .split(Regex("[,\\s]+")).firstOrNull { it.isNotBlank() }.orEmpty()
+                                            if (firstAdded.isNotBlank()) selectedWing = firstAdded
+                                            newWingInput = ""
+                                            showNewWingForm = false
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = RoyalNavy),
+                                        modifier = Modifier.heightIn(min = 50.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Text("સેવ")
+                                    }
+                                }
+                            }
+                        }
+
+                        // House picker (for TOGGLE mode) OR multi-house text input (for NEW mode)
+                        if (mode == EntryMode.TOGGLE) {
+                            var houseMenuExpanded by remember { mutableStateOf(false) }
+                            ExposedDropdownMenuBox(
+                                expanded = houseMenuExpanded,
+                                onExpandedChange = { houseMenuExpanded = !houseMenuExpanded }
+                            ) {
+                                val stLabel = availableHousesForToggle.firstOrNull { it.houseNumber == pickedHouseForToggle }?.let { st ->
+                                    val plist = if (toggleAction == "બંધ") st.active else st.stopped
+                                    "${st.houseNumber} (${plist.joinToString(", ")})"
+                                } ?: if (availableHousesForToggle.isEmpty()) "-- કોઈ મકાન નથી --" else "-- મકાન પસંદ કરો --"
+
+                                OutlinedTextField(
+                                    value = stLabel,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("મકાન પસંદ કરો *") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(houseMenuExpanded) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                        .fillMaxWidth()
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = houseMenuExpanded,
+                                    onDismissRequest = { houseMenuExpanded = false }
+                                ) {
+                                    availableHousesForToggle.forEach { st ->
+                                        val plist = if (toggleAction == "બંધ") st.active else st.stopped
+                                        DropdownMenuItem(
+                                            text = { Text("${st.houseNumber} (${plist.joinToString(", ")})", fontWeight = FontWeight.Bold) },
+                                            onClick = {
+                                                pickedHouseForToggle = st.houseNumber
+                                                selectedPapers.clear()
+                                                selectedPapers.addAll(plist)
+                                                houseMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (toggleAction == "બંધ") {
+                                DatePickerField(
+                                    label = "ફરી ચાલુ થવાની તારીખ (થોડા દિવસ માટે બંધ હોય તો)",
+                                    dateIso = resumeDate,
+                                    onDateSelected = { resumeDate = it }
+                                )
+                            }
+                        } else {
+                            OutlinedTextField(
+                                value = houseInput,
+                                onValueChange = { houseInput = it.uppercase() },
+                                label = { Text("મકાન નંબર (એકથી વધુ: 804, 805, 806) *") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("entry_house_input")
+                            )
+                            OutlinedTextField(
+                                value = custName,
+                                onValueChange = { custName = it },
+                                label = { Text("ગ્રાહકનું નામ (ફરજિયાત નથી)") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = custMobile,
+                                onValueChange = { custMobile = it },
+                                label = { Text("મોબાઇલ નંબર (ફરજિયાત નથી)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        // 6 Color-Coded Paper Category Toggle Chips
+                        val chipCats = allowedPapers ?: AppConstants.PAPER_CATEGORIES
+                        if (chipCats.isNotEmpty()) {
+                            Text(
+                                text = "અખબાર પસંદ કરો",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                chipCats.chunked(3).forEach { rowCats ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowCats.forEach { cat ->
+                                            val isSelected = cat in selectedPapers
+                                            PaperToggleChip(
+                                                category = cat,
+                                                selected = isSelected,
+                                                onClick = {
+                                                    if (isSelected) selectedPapers.remove(cat)
+                                                    else selectedPapers.add(cat)
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        repeat(3 - rowCats.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (mode == EntryMode.TOGGLE) {
+                            Text(
+                                text = "પહેલા ઉપરથી મકાન પસંદ કરો.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SlateMuted
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // History Section
+        if (mode == EntryMode.HISTORY) {
+            item {
+                EntryHistorySection(
+                    state = state,
+                    onEditEntry = onStartEdit,
+                    onDeleteEntry = onDeleteEntry,
+                    onDeleteHouse = onDeleteHouse,
+                    onShowToast = onShowToast
+                )
+            }
+        }
+
+        // Photo Generator Section
+        if (mode == EntryMode.PHOTO) {
+            item {
+                LinePhotoSection(
+                    state = state,
+                    onGenerate = onGeneratePhoto,
+                    onClear = onClearPhoto,
+                    onShowToast = onShowToast
+                )
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun ModeButton(
+    text: String,
+    selected: Boolean,
+    containerColor: Color,
+    contentColor: Color = Color.White,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor
+        ),
+        border = if (selected) BorderStroke(3.dp, AmberGold) else null,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+        modifier = modifier.heightIn(min = 50.dp)
+    ) {
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
+    }
+}

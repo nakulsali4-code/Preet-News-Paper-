@@ -1,0 +1,931 @@
+package com.example.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.ApiResult
+import com.example.data.AppConstants
+import com.example.data.AppDatabase
+import com.example.data.Building
+import com.example.data.BusinessLogic
+import com.example.data.Customer
+import com.example.data.LinePhotoGenerator
+import com.example.data.LocalCache
+import com.example.data.PaperEntry
+import com.example.data.PaperRate
+import com.example.data.PaymentAllocation
+import com.example.data.CustomerPayment
+import com.example.data.ReminderItem
+import com.example.data.Society
+import com.example.data.SyncApi
+import com.example.data.UserAccount
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class AppTab(val label: String) {
+    DASHBOARD("ડેશબોર્ડ"),
+    ENTRY("એન્ટ્રી"),
+    DIRECTORY("બિલ્ડિંગ"),
+    BILLING("બિલ/લેજર"),
+    RATES("દર"),
+    REPORTS("રિપોર્ટ"),
+    NOTES("નોંધ")
+}
+
+data class ToastEvent(val message: String, val isError: Boolean = false)
+
+data class AppUiState(
+    val isLoggedIn: Boolean = false,
+    val currentUser: UserAccount? = null,
+    val selectedOwnerLine: String? = null,
+    val showLinePicker: Boolean = false,
+    val pendingOwnerLine: String? = null, // awaits password re-verification for SILVER / SOCIETY
+    val isVerifyingLinePassword: Boolean = false,
+    val linePasswordError: String = "",
+    val isLoggingIn: Boolean = false,
+    val loginError: String = "",
+    val isSyncing: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val syncVersion: Int = 0,
+    val currentTab: AppTab = AppTab.DASHBOARD,
+    val db: AppDatabase = AppDatabase(),
+    val generatedPhoto: Bitmap? = null,
+    val generatedPhotoTitle: String = "",
+    val editingEntry: PaperEntry? = null
+) {
+    fun allowedTabs(): List<AppTab> {
+        val user = currentUser ?: return emptyList()
+        if (user.isOwner) {
+            return listOf(AppTab.DASHBOARD, AppTab.ENTRY, AppTab.DIRECTORY, AppTab.BILLING, AppTab.RATES, AppTab.REPORTS)
+        }
+        if (user.id == "STAFF03" && db.nakulFullAccess) {
+            return listOf(AppTab.DASHBOARD, AppTab.ENTRY, AppTab.DIRECTORY, AppTab.BILLING, AppTab.RATES, AppTab.REPORTS)
+        }
+        return listOf(AppTab.DASHBOARD, AppTab.ENTRY)
+    }
+
+    fun canAccessBilling(): Boolean = AppTab.BILLING in allowedTabs()
+
+    fun activeLine(): String {
+        val user = currentUser ?: return AppConstants.LINE_GOLDEN
+        return if (user.isOwner) {
+            selectedOwnerLine ?: AppConstants.LINE_GOLDEN
+        } else {
+            user.line ?: AppConstants.LINE_SOCIETY
+        }
+    }
+}
+
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    private val syncApi = SyncApi()
+    private val cache = LocalCache(application)
+
+    private var authUser: String? = null
+    private var authPassword: String? = null
+    private var syncBusy = false
+    private var pushAgain = false
+    private var debouncedPushJob: Job? = null
+    private var autoPollJob: Job? = null
+    private var lastPullAt = 0L
+
+    private val _uiState = MutableStateFlow(AppUiState())
+    val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
+
+    private val _toasts = MutableSharedFlow<ToastEvent>(extraBufferCapacity = 8)
+    val toasts: SharedFlow<ToastEvent> = _toasts.asSharedFlow()
+
+    fun showToast(message: String, isError: Boolean = false) {
+        _toasts.tryEmit(ToastEvent(message, isError))
+    }
+
+    fun login(userId: String, password: String) {
+        val account = AppConstants.STAFF_ACCOUNTS.firstOrNull { it.id == userId } ?: return
+        if (password.isBlank()) {
+            _uiState.update { it.copy(loginError = "પાસવર્ડ લખો") }
+            return
+        }
+
+        _uiState.update { it.copy(isLoggingIn = true, loginError = "") }
+        viewModelScope.launch {
+            val cached = cache.load(userId)
+            if (cached != null) {
+                when (val verRes = syncApi.checkVersion(userId, password)) {
+                    is ApiResult.Success -> {
+                        authUser = userId
+                        authPassword = password
+                        _uiState.update {
+                            it.copy(
+                                isLoggedIn = true,
+                                isLoggingIn = false,
+                                loginError = "",
+                                currentUser = account,
+                                syncVersion = cached.version,
+                                db = cached.db,
+                                showLinePicker = account.isOwner,
+                                selectedOwnerLine = if (account.isOwner) null else account.line,
+                                currentTab = AppTab.DASHBOARD
+                            )
+                        }
+                        startAutoPolling()
+                        if (verRes.value != cached.version) {
+                            pullFromServer(force = true)
+                        }
+                    }
+
+                    is ApiResult.Error -> {
+                        _uiState.update { it.copy(isLoggingIn = false, loginError = verRes.message) }
+                    }
+                }
+            } else {
+                when (val pullRes = syncApi.pull(userId, password)) {
+                    is ApiResult.Success -> {
+                        authUser = userId
+                        authPassword = password
+                        val loadedDb = pullRes.value.data ?: AppDatabase()
+                        val version = pullRes.value.version
+                        cache.save(userId, version, loadedDb)
+                        _uiState.update {
+                            it.copy(
+                                isLoggedIn = true,
+                                isLoggingIn = false,
+                                loginError = "",
+                                currentUser = account,
+                                syncVersion = version,
+                                db = loadedDb,
+                                showLinePicker = account.isOwner,
+                                selectedOwnerLine = if (account.isOwner) null else account.line,
+                                currentTab = AppTab.DASHBOARD
+                            )
+                        }
+                        startAutoPolling()
+                        if (pullRes.value.data == null && account.isOwner) {
+                            schedulePush(immediate = true)
+                        }
+                    }
+
+                    is ApiResult.Error -> {
+                        _uiState.update { it.copy(isLoggingIn = false, loginError = pullRes.message) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectOwnerLine(line: String) {
+        if (line == AppConstants.LINE_GOLDEN) {
+            _uiState.update {
+                it.copy(
+                    selectedOwnerLine = line,
+                    showLinePicker = false,
+                    pendingOwnerLine = null,
+                    linePasswordError = ""
+                )
+            }
+        } else {
+            // Match v27: switching to SILVER / SOCIETY requires owner password re-verification
+            _uiState.update {
+                it.copy(
+                    pendingOwnerLine = line,
+                    linePasswordError = ""
+                )
+            }
+        }
+    }
+
+    fun verifyPendingOwnerLine(password: String) {
+        val user = authUser ?: return
+        val targetLine = _uiState.value.pendingOwnerLine ?: return
+        if (password.isBlank()) {
+            _uiState.update { it.copy(linePasswordError = "પાસવર્ડ લખો") }
+            return
+        }
+        _uiState.update { it.copy(isVerifyingLinePassword = true, linePasswordError = "") }
+        viewModelScope.launch {
+            when (val res = syncApi.checkVersion(user, password)) {
+                is ApiResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isVerifyingLinePassword = false,
+                            selectedOwnerLine = targetLine,
+                            pendingOwnerLine = null,
+                            showLinePicker = false,
+                            linePasswordError = ""
+                        )
+                    }
+                }
+
+                is ApiResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isVerifyingLinePassword = false,
+                            linePasswordError = res.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelPendingOwnerLine() {
+        _uiState.update { it.copy(pendingOwnerLine = null, linePasswordError = "") }
+    }
+
+    fun openLineSwitcher() {
+        if (_uiState.value.currentUser?.isOwner == true) {
+            _uiState.update { it.copy(showLinePicker = true, pendingOwnerLine = null, linePasswordError = "") }
+        }
+    }
+
+    fun switchTab(tab: AppTab) {
+        val state = _uiState.value
+        val allowed = state.allowedTabs()
+        if (tab == AppTab.NOTES && state.currentUser?.isOwner == true) {
+            _uiState.update { it.copy(currentTab = AppTab.NOTES) }
+            return
+        }
+        if (tab in allowed) {
+            _uiState.update { it.copy(currentTab = tab) }
+        } else {
+            showToast("આ ભાગ ફક્ત સંદીપ માટે છે", isError = true)
+        }
+    }
+
+    fun logout() {
+        val oldUser = authUser
+        flushPendingPush()
+        autoPollJob?.cancel()
+        autoPollJob = null
+        if (oldUser != null) cache.clear(oldUser)
+        authUser = null
+        authPassword = null
+        _uiState.value = AppUiState()
+    }
+
+    fun refreshNow() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshing = true) }
+            pullFromServer(force = true)
+            _uiState.update { it.copy(isRefreshing = false) }
+            showToast("તાજું થયું ✔")
+        }
+    }
+
+    fun onAppResumed() {
+        if (!_uiState.value.isLoggedIn) return
+        startAutoPolling()
+        if (!syncBusy && debouncedPushJob == null) {
+            viewModelScope.launch { pullFromServer(force = false) }
+        }
+    }
+
+    fun onAppPaused() {
+        autoPollJob?.cancel()
+        autoPollJob = null
+        flushPendingPush()
+    }
+
+    private fun startAutoPolling() {
+        autoPollJob?.cancel()
+        autoPollJob = viewModelScope.launch {
+            while (true) {
+                delay(8_000L)
+                val u = authUser ?: continue
+                val p = authPassword ?: continue
+                if (syncBusy || debouncedPushJob?.isActive == true) continue
+                when (val verRes = syncApi.checkVersion(u, p)) {
+                    is ApiResult.Success -> {
+                        if (verRes.value != _uiState.value.syncVersion && !syncBusy && debouncedPushJob?.isActive != true) {
+                            pullFromServer(force = true)
+                        }
+                    }
+                    is ApiResult.Error -> Unit
+                }
+            }
+        }
+    }
+
+    private suspend fun pullFromServer(force: Boolean) {
+        val u = authUser ?: return
+        val p = authPassword ?: return
+        if (!force && System.currentTimeMillis() - lastPullAt < 20_000L) return
+        lastPullAt = System.currentTimeMillis()
+        when (val res = syncApi.pull(u, p)) {
+            is ApiResult.Success -> {
+                val pulled = res.value.data
+                if (pulled != null) {
+                    cache.save(u, res.value.version, pulled)
+                    _uiState.update {
+                        it.copy(
+                            db = pulled,
+                            syncVersion = res.value.version
+                        )
+                    }
+                }
+            }
+            is ApiResult.Error -> {
+                if (res.code == "network") {
+                    showToast("ઇન્ટરનેટ નથી", isError = true)
+                }
+            }
+        }
+    }
+
+    private fun mutateDb(immediate: Boolean = false, transform: (AppDatabase) -> AppDatabase) {
+        val updated = transform(_uiState.value.db)
+        _uiState.update { it.copy(db = updated) }
+        authUser?.let { u -> cache.save(u, _uiState.value.syncVersion, updated) }
+        schedulePush(immediate)
+    }
+
+    private fun schedulePush(immediate: Boolean = false) {
+        if (immediate) {
+            debouncedPushJob?.cancel()
+            debouncedPushJob = null
+            viewModelScope.launch { performPush() }
+            return
+        }
+        debouncedPushJob?.cancel()
+        debouncedPushJob = viewModelScope.launch {
+            delay(1_200L)
+            debouncedPushJob = null
+            performPush()
+        }
+    }
+
+    private fun flushPendingPush() {
+        if (debouncedPushJob?.isActive == true) {
+            debouncedPushJob?.cancel()
+            debouncedPushJob = null
+            viewModelScope.launch { performPush() }
+        }
+    }
+
+    private suspend fun performPush() {
+        val u = authUser ?: return
+        val p = authPassword ?: return
+        if (syncBusy) {
+            pushAgain = true
+            return
+        }
+        syncBusy = true
+        _uiState.update { it.copy(isSyncing = true) }
+        try {
+            val snapshot = _uiState.value.db
+            val baseV = _uiState.value.syncVersion
+            when (val res = syncApi.push(u, p, baseV, snapshot)) {
+                is ApiResult.Success -> {
+                    if (res.value.conflict) {
+                        showToast("બીજા કોઈએ ફેરફાર કર્યો છે, નવો ડેટા લીધો.", isError = true)
+                        syncBusy = false
+                        pullFromServer(force = true)
+                    } else {
+                        _uiState.update { it.copy(syncVersion = res.value.version) }
+                        cache.save(u, res.value.version, snapshot)
+                    }
+                }
+                is ApiResult.Error -> {
+                    showToast("સેવ ન થયું: ${res.message}", isError = true)
+                }
+            }
+        } finally {
+            syncBusy = false
+            _uiState.update { it.copy(isSyncing = false) }
+            if (pushAgain) {
+                pushAgain = false
+                performPush()
+            }
+        }
+    }
+
+    // ==================== OWNER PERMISSIONS ====================
+    fun toggleNakulFullAccess() {
+        if (_uiState.value.currentUser?.isOwner != true) return
+        mutateDb { it.copy(nakulFullAccess = !it.nakulFullAccess) }
+        val enabled = _uiState.value.db.nakulFullAccess
+        showToast("નકુલને બધી પરવાનગી: ${if (enabled) "ચાલુ" else "બંધ"}")
+    }
+
+    // ==================== SOCIETIES, BUILDINGS & WINGS ====================
+    fun addSociety(name: String, lineName: String): Building? {
+        val clean = name.trim()
+        if (clean.isEmpty()) {
+            showToast("સોસાયટીનું નામ લખો", isError = true)
+            return null
+        }
+        val db = _uiState.value.db
+        val existingPlace = db.buildings.firstOrNull {
+            it.type == "society" && it.lineName == lineName && it.buildingName.equals(clean, ignoreCase = true)
+        }
+        if (existingPlace != null) {
+            showToast("આ સોસાયટી પહેલેથી છે", isError = true)
+            return existingPlace
+        }
+        val newPlace = Building(
+            buildingId = AppConstants.generateId(),
+            societyName = "",
+            buildingName = clean,
+            lineName = lineName,
+            type = "society",
+            totalFloors = 1,
+            wings = emptyList()
+        )
+        val socExists = db.societies.any {
+            it.societyName.equals(clean, ignoreCase = true) && (it.lineName.isBlank() || it.lineName == lineName)
+        }
+        mutateDb {
+            it.copy(
+                societies = if (socExists) it.societies else it.societies + Society(
+                    societyId = AppConstants.generateId(),
+                    societyName = clean,
+                    area = "",
+                    totalBuildings = 0,
+                    lineName = lineName
+                ),
+                buildings = it.buildings + newPlace
+            )
+        }
+        showToast("સોસાયટી ઉમેરાઈ: $clean")
+        return newPlace
+    }
+
+    fun addBuildingOrShop(
+        name: String,
+        lineName: String,
+        type: String,
+        wingsRaw: String,
+        floors: Int
+    ): Building? {
+        val clean = name.trim()
+        if (clean.isEmpty()) {
+            showToast("નામ લખો", isError = true)
+            return null
+        }
+        val exists = _uiState.value.db.buildings.any {
+            it.buildingName.equals(clean, ignoreCase = true) && it.lineName == lineName && it.type == type
+        }
+        if (exists) {
+            showToast("આ પહેલેથી છે", isError = true)
+            return null
+        }
+        val wings = if (type == "shop") {
+            emptyList()
+        } else {
+            wingsRaw.uppercase().split(Regex("[,\\s]+")).filter { it.isNotBlank() }.distinct()
+        }
+        val b = Building(
+            buildingId = AppConstants.generateId(),
+            buildingName = clean,
+            lineName = lineName,
+            type = type,
+            totalFloors = floors.coerceAtLeast(1),
+            wings = wings
+        )
+        mutateDb { it.copy(buildings = it.buildings + b) }
+        showToast("ઉમેરાયું: $clean${if (wings.isNotEmpty()) " (વિંગ ${wings.joinToString(", ")})" else ""}")
+        return b
+    }
+
+    fun addWingsToBuilding(buildingId: String, wingsRaw: String) {
+        val newWings = wingsRaw.uppercase().split(Regex("[,\\s]+")).filter { it.isNotBlank() }.distinct()
+        if (newWings.isEmpty()) {
+            showToast("વિંગનું નામ લખો", isError = true)
+            return
+        }
+        mutateDb { db ->
+            db.copy(
+                buildings = db.buildings.map { b ->
+                    if (b.buildingId == buildingId) {
+                        b.copy(wings = (b.wings + newWings).distinct())
+                    } else b
+                }
+            )
+        }
+        showToast("વિંગ ઉમેરાઈ: ${newWings.joinToString(", ")}")
+    }
+
+    fun saveWingsForBuilding(buildingId: String, wingsRaw: String) {
+        val newWings = wingsRaw.uppercase().split(Regex("[,\\s]+")).filter { it.isNotBlank() }.distinct()
+        mutateDb { db ->
+            db.copy(
+                buildings = db.buildings.map { b ->
+                    if (b.buildingId == buildingId) b.copy(wings = newWings) else b
+                }
+            )
+        }
+        showToast("વિંગ સેવ થઈ: ${newWings.joinToString(", ").ifEmpty { "કોઈ નહીં" }}")
+    }
+
+    fun deleteBuilding(buildingId: String) {
+        if (buildingId == "88d53f44") return
+        mutateDb { it.copy(buildings = it.buildings.filterNot { b -> b.buildingId == buildingId }) }
+        showToast("બિલ્ડિંગ કાઢી નાખ્યું")
+    }
+
+    fun deleteSociety(societyId: String) {
+        mutateDb { it.copy(societies = it.societies.filterNot { s -> s.societyId == societyId }) }
+        showToast("સોસાયટી કાઢી નાખી")
+    }
+
+    // ==================== PAPER ENTRIES ====================
+    fun startEditingEntry(entry: PaperEntry) {
+        _uiState.update { it.copy(editingEntry = entry, currentTab = AppTab.ENTRY) }
+    }
+
+    fun clearEditingEntry() {
+        _uiState.update { it.copy(editingEntry = null) }
+    }
+
+    fun savePaperEntries(
+        editId: String?,
+        entryDate: String,
+        lineName: String,
+        buildingId: String,
+        wing: String,
+        rawHouseInput: String,
+        selectedPapers: List<String>,
+        isStop: Boolean,
+        resumeDate: String?,
+        custName: String,
+        custMobile: String
+    ): Boolean {
+        val db = _uiState.value.db
+        val building = db.buildings.firstOrNull { it.buildingId == buildingId }
+        if (building == null) {
+            showToast("પહેલા બિલ્ડિંગ / સોસાયટી પસંદ કરો", isError = true)
+            return false
+        }
+        val cleanHouses = rawHouseInput.uppercase()
+            .split(Regex("[,;\\n]+"))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .map { h ->
+                if (wing.isNotBlank() && !h.startsWith("$wing-")) {
+                    "$wing-${h.replace(Regex("^[A-Z]+[-\\s]?"), "")}"
+                } else h
+            }
+            .sortedWith(BusinessLogic::compareHouseNumbers)
+
+        if (cleanHouses.isEmpty()) {
+            showToast("મકાન નંબર લખો", isError = true)
+            return false
+        }
+        val orderedPapers = AppConstants.PAPER_CATEGORIES.filter { it in selectedPapers }
+        if (orderedPapers.isEmpty()) {
+            showToast("ઓછામાં ઓછું 1 પેપર પસંદ કરો!", isError = true)
+            return false
+        }
+        if (isStop && !resumeDate.isNullOrBlank() && resumeDate <= entryDate) {
+            showToast("ફરી ચાલુ તારીખ બંધ તારીખ પછીની રાખો", isError = true)
+            return false
+        }
+
+        val currentUser = _uiState.value.currentUser ?: return false
+        val workerObj = db.workers.firstOrNull { it.staffId == currentUser.id }
+            ?: db.workers.firstOrNull { it.lineName == lineName }
+            ?: db.workers.firstOrNull()
+        val staffId = workerObj?.staffId ?: currentUser.id
+        val workerName = workerObj?.workerName ?: currentUser.name
+        val today = BusinessLogic.todayIso()
+        val statusText = if (isStop) "બંધ" else "ચાલુ"
+        val zeroCounts = AppConstants.PAPER_CATEGORIES.associateWith { 0 }
+        val activeCounts = AppConstants.PAPER_CATEGORIES.associateWith { if (it in orderedPapers) 1 else 0 }
+
+        val newRecords = mutableListOf<PaperEntry>()
+        cleanHouses.forEachIndexed { i, h ->
+            val recId = if (editId != null && i == 0) editId else AppConstants.generateId()
+            val entry = PaperEntry(
+                entryId = recId,
+                entryDate = entryDate,
+                staffId = staffId,
+                workerName = workerName,
+                lineName = lineName,
+                buildingId = buildingId,
+                buildingName = building.buildingName,
+                houseNumber = h,
+                counts = if (isStop) zeroCounts else activeCounts,
+                totalPapers = if (isStop) 0 else orderedPapers.size,
+                status = statusText,
+                stopPapers = if (isStop) orderedPapers else emptyList(),
+                papersList = orderedPapers,
+                custName = custName.trim(),
+                custMobile = custMobile.trim(),
+                createdAt = today
+            )
+            newRecords.add(entry)
+            if (isStop && !resumeDate.isNullOrBlank()) {
+                newRecords.add(
+                    entry.copy(
+                        entryId = AppConstants.generateId(),
+                        entryDate = resumeDate,
+                        counts = activeCounts,
+                        totalPapers = orderedPapers.size,
+                        status = "ચાલુ",
+                        stopPapers = emptyList(),
+                        papersList = orderedPapers,
+                        createdAt = today
+                    )
+                )
+            }
+        }
+
+        mutateDb { currentDb ->
+            val updatedCustomers = currentDb.customers.toMutableList()
+            val finalizedRecords = newRecords.map { r ->
+                val idx = updatedCustomers.indexOfFirst { it.buildingId == r.buildingId && it.houseNumber == r.houseNumber }
+                if (idx == -1 && !r.isStopped) {
+                    val created = Customer(
+                        customerId = AppConstants.generateId(),
+                        buildingId = r.buildingId,
+                        buildingName = r.buildingName,
+                        houseNumber = r.houseNumber,
+                        name = if (cleanHouses.size == 1) custName.trim() else "",
+                        mobile = if (cleanHouses.size == 1) custMobile.trim() else "",
+                        startDate = r.entryDate,
+                        status = "Active"
+                    )
+                    updatedCustomers.add(created)
+                    r.copy(custName = created.name, custMobile = created.mobile)
+                } else if (idx != -1) {
+                    var c = updatedCustomers[idx]
+                    if (cleanHouses.size == 1) {
+                        if (custName.isNotBlank()) c = c.copy(name = custName.trim())
+                        if (custMobile.isNotBlank()) c = c.copy(mobile = custMobile.trim())
+                        updatedCustomers[idx] = c
+                    }
+                    r.copy(custName = c.name, custMobile = c.mobile)
+                } else r
+            }
+
+            val updatedEntries = if (editId != null) {
+                val list = currentDb.paperEntries.toMutableList()
+                val firstIdx = list.indexOfFirst { it.entryId == editId }
+                if (firstIdx != -1) {
+                    list[firstIdx] = finalizedRecords.first()
+                } else {
+                    list.add(0, finalizedRecords.first())
+                }
+                if (finalizedRecords.size > 1) {
+                    list.addAll(0, finalizedRecords.drop(1))
+                }
+                list
+            } else {
+                finalizedRecords + currentDb.paperEntries
+            }
+
+            currentDb.copy(paperEntries = updatedEntries, customers = updatedCustomers)
+        }
+
+        _uiState.update { it.copy(editingEntry = null) }
+        val toastMsg = if (isStop && !resumeDate.isNullOrBlank()) {
+            "બંધ નોંધાયું, $resumeDate થી ફરી ચાલુ (રિમાઇન્ડર આવશે)"
+        } else {
+            "${cleanHouses.size} એન્ટ્રી સેવ થઈ ($statusText)"
+        }
+        showToast(toastMsg)
+        return true
+    }
+
+    fun deleteEntry(entryId: String) {
+        mutateDb { it.copy(paperEntries = it.paperEntries.filterNot { e -> e.entryId == entryId }) }
+        showToast("એન્ટ્રી કાઢી નાખી")
+    }
+
+    fun deleteHouse(buildingId: String, houseNumber: String) {
+        mutateDb { db ->
+            db.copy(
+                paperEntries = db.paperEntries.filterNot { it.buildingId == buildingId && it.houseNumber == houseNumber },
+                customers = db.customers.filterNot { it.buildingId == buildingId && it.houseNumber == houseNumber }
+            )
+        }
+        showToast("મકાન $houseNumber ની એન્ટ્રી કાઢી નાખી")
+    }
+
+    // ==================== REMINDERS & SEEN FEED ====================
+    fun markEntryReminderDone(entryId: String) {
+        val by = _uiState.value.currentUser?.name.orEmpty()
+        mutateDb { db ->
+            db.copy(
+                paperEntries = db.paperEntries.map {
+                    if (it.entryId == entryId) it.copy(remDone = true, remBy = by) else it
+                }
+            )
+        }
+        showToast("✔ થઈ ગયું નોંધાયું")
+    }
+
+    fun snoozeEntryReminder(entryId: String) {
+        val today = BusinessLogic.todayIso()
+        mutateDb { db ->
+            db.copy(
+                paperEntries = db.paperEntries.map {
+                    if (it.entryId == entryId) it.copy(remSnooze = today) else it
+                }
+            )
+        }
+        showToast("ઠીક છે, આવતીકાલે ફરી યાદ અપાવીશ")
+    }
+
+    fun markEntrySeen(entryId: String) {
+        mutateDb { db ->
+            db.copy(
+                paperEntries = db.paperEntries.map {
+                    if (it.entryId == entryId) it.copy(seen = true) else it
+                }
+            )
+        }
+    }
+
+    fun markAllFeedSeen(ids: Set<String>) {
+        mutateDb { db ->
+            db.copy(
+                paperEntries = db.paperEntries.map {
+                    if (it.entryId in ids) it.copy(seen = true) else it
+                }
+            )
+        }
+        showToast("બધી એન્ટ્રી જોઈ લીધી ✔")
+    }
+
+    fun addReminder(date: String, time: String, text: String, forStaff: String) {
+        val clean = text.trim()
+        if (date.isBlank() || clean.isEmpty()) {
+            showToast("તારીખ અને લખાણ બંને લખો", isError = true)
+            return
+        }
+        val item = ReminderItem(
+            id = AppConstants.generateId(),
+            date = date,
+            time = time.ifBlank { "09:00" },
+            text = clean,
+            forStaff = forStaff
+        )
+        mutateDb { it.copy(reminders = it.reminders + item) }
+        showToast("રિમાઇન્ડર ઉમેરાયું (${AppConstants.STAFF_NAMES_GU[forStaff] ?: ""})")
+    }
+
+    fun deleteReminder(id: String) {
+        mutateDb { it.copy(reminders = it.reminders.filterNot { r -> r.id == id }) }
+    }
+
+    fun markReminderDone(id: String) {
+        val me = authUser ?: return
+        mutateDb { db ->
+            db.copy(
+                reminders = db.reminders.map { r ->
+                    if (r.id == id) r.copy(doneMap = r.doneMap + (me to true)) else r
+                }
+            )
+        }
+    }
+
+    fun snoozeReminder(id: String) {
+        val me = authUser ?: return
+        val today = BusinessLogic.todayIso()
+        mutateDb { db ->
+            db.copy(
+                reminders = db.reminders.map { r ->
+                    if (r.id == id) r.copy(snoozeMap = r.snoozeMap + (me to today)) else r
+                }
+            )
+        }
+    }
+
+    fun saveOwnerNotes(notes: String) {
+        mutateDb { it.copy(ownerNotes = notes) }
+        showToast("નોંધ સેવ થઈ")
+    }
+
+    // ==================== RATES, BILLING & PAYMENTS ====================
+    fun saveRates(rates: List<PaperRate>) {
+        val computed = rates.map { r ->
+            r.copy(serviceCharge = BusinessLogic.computeAutoServiceCharge(r))
+        }
+        mutateDb { it.copy(paperRates = computed) }
+        showToast("પેપરના દર અને Service Charge સેવ થઈ ગયા!")
+    }
+
+    fun generateMonthlyBills(monthIso: String) {
+        if (monthIso.isBlank()) {
+            showToast("મહિનો પસંદ કરો!", isError = true)
+            return
+        }
+        val (bills, count) = BusinessLogic.generateMonthlyBillsForMonth(_uiState.value.db, monthIso)
+        if (count == 0) {
+            showToast("$monthIso સુધીની કોઈ એન્ટ્રી નથી.", isError = true)
+            return
+        }
+        mutateDb { it.copy(monthlyBills = bills) }
+        showToast("$count ગ્રાહકના બિલ બન્યા (કુલ બિલ - બંધ દિવસ)")
+    }
+
+    fun savePaymentsBatch(
+        buildingId: String,
+        date: String,
+        amountsByHouse: Map<String, Double>
+    ) {
+        val db = _uiState.value.db
+        val building = db.buildings.firstOrNull { it.buildingId == buildingId }
+        if (building == null) {
+            showToast("બિલ્ડિંગ પસંદ કરો", isError = true)
+            return
+        }
+        val rows = BusinessLogic.computePaymentRows(db, buildingId, "")
+        val time = BusinessLogic.currentTimeHm()
+        val receiver = _uiState.value.currentUser?.name.orEmpty()
+        val newPayments = mutableListOf<CustomerPayment>()
+        val newAllocations = mutableListOf<PaymentAllocation>()
+        var count = 0
+        var totalSum = 0.0
+
+        for ((house, amt) in amountsByHouse) {
+            if (amt <= 0.0) continue
+            val pid = AppConstants.generateId()
+            newPayments.add(
+                CustomerPayment(
+                    paymentId = pid,
+                    paymentDate = date.ifBlank { BusinessLogic.todayIso() },
+                    paymentTime = time,
+                    buildingId = buildingId,
+                    buildingName = building.buildingName,
+                    houseNumber = house,
+                    lineName = building.lineName,
+                    totalAmount = amt,
+                    paymentMode = "રોકડા",
+                    receivedBy = receiver
+                )
+            )
+            var left = amt
+            val row = rows.firstOrNull { it.houseNumber == house }
+            row?.monthPending?.forEach { (m, pendingAmt) ->
+                val use = minOf(left, pendingAmt)
+                if (use > 0.0) {
+                    left -= use
+                    newAllocations.add(
+                        PaymentAllocation(
+                            allocationId = AppConstants.generateId(),
+                            paymentId = pid,
+                            billingMonth = m,
+                            amount = use
+                        )
+                    )
+                }
+            }
+            if (left > 0.0) {
+                newAllocations.add(
+                    PaymentAllocation(
+                        allocationId = AppConstants.generateId(),
+                        paymentId = pid,
+                        billingMonth = BusinessLogic.currentMonthIso(),
+                        amount = left
+                    )
+                )
+            }
+            count++
+            totalSum += amt
+        }
+
+        if (count == 0) {
+            showToast("ઓછામાં ઓછા એક મકાનમાં રકમ લખો", isError = true)
+            return
+        }
+
+        mutateDb {
+            it.copy(
+                customerPayments = newPayments + it.customerPayments,
+                paymentAllocations = newAllocations + it.paymentAllocations
+            )
+        }
+        showToast("$count મકાનના ${BusinessLogic.formatRupees(totalSum)} જમા થયા")
+    }
+
+    // ==================== PHOTO GENERATOR ====================
+    fun generateLinePhoto(lineName: String, targetBuildingId: String?) {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            val bitmap = LinePhotoGenerator.generateBitmap(context, _uiState.value.db, lineName, targetBuildingId)
+            val label = if (targetBuildingId == null) lineName else {
+                _uiState.value.db.buildings.firstOrNull { it.buildingId == targetBuildingId }?.buildingName ?: lineName
+            }
+            _uiState.update { it.copy(generatedPhoto = bitmap, generatedPhotoTitle = label) }
+        }
+    }
+
+    fun clearGeneratedPhoto() {
+        _uiState.update { it.copy(generatedPhoto = null, generatedPhotoTitle = "") }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        autoPollJob?.cancel()
+        debouncedPushJob?.cancel()
+    }
+}

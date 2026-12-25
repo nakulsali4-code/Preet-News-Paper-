@@ -1,0 +1,6 @@
+{
+  "name": "PREET NEWS PAPER",
+  "description": "Newspaper distribution, daily delivery entry, billing, ledger, and society management with Google Sheets sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
