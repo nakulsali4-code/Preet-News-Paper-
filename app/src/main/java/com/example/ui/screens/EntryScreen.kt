@@ -99,14 +99,14 @@ fun EntryScreen(
     onDeleteHouse: (buildingId: String, houseNumber: String) -> Unit,
     onGeneratePhoto: (lineName: String, targetBuildingId: String?) -> Unit,
     onClearPhoto: () -> Unit,
-    onShowToast: (String, Boolean) -> Unit
+    onShowToast: (String, Boolean) -> Unit,
+    onOpenUpdate: () -> Unit = {}
 ) {
     val db = state.db
     val activeLine = state.activeLine()
     val hasSocieties = activeLine == AppConstants.LINE_SOCIETY || activeLine == AppConstants.LINE_GOLDEN
 
     var mode by remember { mutableStateOf(EntryMode.NONE) }
-    var showModeBox by remember { mutableStateOf(false) }
     var editId by remember { mutableStateOf<String?>(null) }
     var entryDate by remember { mutableStateOf(BusinessLogic.todayIso()) }
     var toggleAction by remember { mutableStateOf("બંધ") } // "બંધ" or "resume"
@@ -133,7 +133,6 @@ fun EntryScreen(
     // Load editing entry when triggered from Dashboard/History
     LaunchedEffect(state.editingEntry) {
         val e = state.editingEntry ?: return@LaunchedEffect
-        showModeBox = true
         mode = if (e.isStopped) EntryMode.TOGGLE else EntryMode.NEW
         editId = e.entryId
         entryDate = e.entryDate
@@ -211,114 +210,102 @@ fun EntryScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 2-step Paper Entry reveal: single trigger button first, then bordered 4-button box
-        if (!showModeBox && mode == EntryMode.NONE && editId == null) {
-            item {
-                Card(
-                    onClick = { showModeBox = true },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = RoyalNavy),
-                    border = BorderStroke(2.dp, AmberGold),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("entry_reveal_box_button")
+        // Direct 4-button mode box (no intermediate screen) + Update button when idle
+        item {
+            val isIdle = mode == EntryMode.NONE && editId == null
+            val btnMinHeight = if (isIdle) 72.dp else 50.dp
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(2.dp, RoyalNavy.copy(alpha = 0.25f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(if (isIdle) 14.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isIdle) 12.dp else 8.dp)
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(if (isIdle) 10.dp else 8.dp)
                     ) {
-                        Text(
-                            text = "📰 પેપર એન્ટ્રી ખોલો",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold
+                        ModeButton(
+                            text = "📝 નવી એન્ટ્રી",
+                            selected = mode == EntryMode.NEW,
+                            containerColor = RoyalNavy,
+                            minHeight = btnMinHeight,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("entry_mode_new"),
+                            onClick = {
+                                if (mode == EntryMode.NEW && editId == null) {
+                                    mode = EntryMode.NONE
+                                } else {
+                                    resetForm()
+                                    mode = EntryMode.NEW
+                                }
+                            }
+                        )
+                        ModeButton(
+                            text = "🔄 ચાલુ / બંધ",
+                            selected = mode == EntryMode.TOGGLE,
+                            containerColor = Color(0xFF1E293B),
+                            minHeight = btnMinHeight,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("entry_mode_toggle"),
+                            onClick = {
+                                if (mode == EntryMode.TOGGLE && editId == null) {
+                                    mode = EntryMode.NONE
+                                } else {
+                                    resetForm()
+                                    toggleAction = "બંધ"
+                                    mode = EntryMode.TOGGLE
+                                }
+                            }
                         )
                     }
-                }
-            }
-        } else {
-            item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(2.dp, RoyalNavy.copy(alpha = 0.25f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(if (isIdle) 10.dp else 8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ModeButton(
-                                text = "📝 નવી એન્ટ્રી",
-                                selected = mode == EntryMode.NEW,
-                                containerColor = RoyalNavy,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("entry_mode_new"),
-                                onClick = {
-                                    if (mode == EntryMode.NEW && editId == null) {
-                                        mode = EntryMode.NONE
-                                    } else {
-                                        resetForm()
-                                        mode = EntryMode.NEW
-                                    }
-                                }
-                            )
-                            ModeButton(
-                                text = "🔄 ચાલુ / બંધ",
-                                selected = mode == EntryMode.TOGGLE,
-                                containerColor = Color(0xFF1E293B),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("entry_mode_toggle"),
-                                onClick = {
-                                    if (mode == EntryMode.TOGGLE && editId == null) {
-                                        mode = EntryMode.NONE
-                                    } else {
-                                        resetForm()
-                                        toggleAction = "બંધ"
-                                        mode = EntryMode.TOGGLE
-                                    }
-                                }
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ModeButton(
-                                text = "📜 ઇતિહાસ",
-                                selected = mode == EntryMode.HISTORY,
-                                containerColor = AmberGold,
-                                contentColor = SlateText,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("entry_mode_history"),
-                                onClick = {
-                                    mode = if (mode == EntryMode.HISTORY) EntryMode.NONE else EntryMode.HISTORY
-                                }
-                            )
-                            ModeButton(
-                                text = "📷 લાઇન ફોટો",
-                                selected = mode == EntryMode.PHOTO,
-                                containerColor = EmeraldGreen,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("entry_mode_photo"),
-                                onClick = {
-                                    mode = if (mode == EntryMode.PHOTO) EntryMode.NONE else EntryMode.PHOTO
-                                }
-                            )
-                        }
+                        ModeButton(
+                            text = "📜 ઇતિહાસ",
+                            selected = mode == EntryMode.HISTORY,
+                            containerColor = AmberGold,
+                            contentColor = SlateText,
+                            minHeight = btnMinHeight,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("entry_mode_history"),
+                            onClick = {
+                                mode = if (mode == EntryMode.HISTORY) EntryMode.NONE else EntryMode.HISTORY
+                            }
+                        )
+                        ModeButton(
+                            text = "📷 લાઇન ફોટો",
+                            selected = mode == EntryMode.PHOTO,
+                            containerColor = EmeraldGreen,
+                            minHeight = btnMinHeight,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("entry_mode_photo"),
+                            onClick = {
+                                mode = if (mode == EntryMode.PHOTO) EntryMode.NONE else EntryMode.PHOTO
+                            }
+                        )
+                    }
+                    if (isIdle) {
+                        ModeButton(
+                            text = "🔄 અપડેટ (નવી APK)",
+                            selected = false,
+                            containerColor = Color(0xFF7C3AED),
+                            minHeight = 58.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("entry_update_button"),
+                            onClick = onOpenUpdate
+                        )
                     }
                 }
             }
@@ -968,6 +955,7 @@ private fun ModeButton(
     selected: Boolean,
     containerColor: Color,
     contentColor: Color = Color.White,
+    minHeight: androidx.compose.ui.unit.Dp = 50.dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -980,11 +968,11 @@ private fun ModeButton(
         ),
         border = if (selected) BorderStroke(3.dp, AmberGold) else null,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-        modifier = modifier.heightIn(min = 50.dp)
+        modifier = modifier.heightIn(min = minHeight)
     ) {
         Text(
             text = text,
-            fontSize = 13.sp,
+            fontSize = if (minHeight >= 60.dp) 15.sp else 13.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1
         )

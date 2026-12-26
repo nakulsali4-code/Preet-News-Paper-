@@ -328,7 +328,8 @@ fun PreetNewsApp(
                                     onDeleteHouse = viewModel::deleteHouse,
                                     onGeneratePhoto = viewModel::generateLinePhoto,
                                     onClearPhoto = viewModel::clearGeneratedPhoto,
-                                    onShowToast = viewModel::showToast
+                                    onShowToast = viewModel::showToast,
+                                    onOpenUpdate = { showUpdateDialog = true }
                                 )
 
                                 AppTab.DIRECTORY -> DirectoryScreen(
