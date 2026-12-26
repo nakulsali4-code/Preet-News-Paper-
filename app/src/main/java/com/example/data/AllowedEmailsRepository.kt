@@ -26,6 +26,10 @@ import org.json.JSONObject
 import java.util.Locale
 
 const val CREATOR_EMAIL = "nakulsali4@gmail.com"
+val PRE_APPROVED_STAFF_EMAILS: Map<String, String> = mapOf(
+    "bala89101112@gmail.com" to "Bala",
+    "pankajkumarkushwaha060@email.com" to "Pankaj"
+)
 private const val COLLECTION_ALLOWED_EMAILS = "allowed_emails"
 private val EMAIL_REGEX = Regex("^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$")
 
@@ -141,7 +145,11 @@ class AllowedEmailsRepository(private val db: FirebaseFirestore) {
                 .document(normalized)
                 .get()
                 .await()
-            val allowed = snapshot.exists() && snapshot.getBoolean("active") == true
+            val allowed = if (snapshot.exists()) {
+                snapshot.getBoolean("active") == true
+            } else {
+                PRE_APPROVED_STAFF_EMAILS.containsKey(normalized)
+            }
             Result.success(allowed)
         } catch (e: CancellationException) {
             throw e

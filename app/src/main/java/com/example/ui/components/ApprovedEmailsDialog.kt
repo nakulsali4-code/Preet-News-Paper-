@@ -46,6 +46,7 @@ import androidx.compose.ui.window.Dialog
 import com.example.data.AllowedEmail
 import com.example.data.AllowedEmailsRepository
 import com.example.data.CREATOR_EMAIL
+import com.example.data.PRE_APPROVED_STAFF_EMAILS
 import com.example.data.isValidEmailFormat
 import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.EmeraldDark
@@ -233,22 +234,29 @@ fun ApprovedEmailsDialog(
                             fontSize = 12.sp
                         )
                     }
-                    approvedList.isEmpty() -> {
-                        Text(
-                            text = "હજુ સુધી કોઈ અન્ય ઈમેલ ઉમેરેલ નથી.",
-                            color = SlateMuted,
-                            fontSize = 12.5.sp,
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        )
-                    }
                     else -> {
+                        val mergedList = remember(approvedList) {
+                            val existingIds = approvedList.map { it.email }.toSet()
+                            val defaults = PRE_APPROVED_STAFF_EMAILS
+                                .filterKeys { it !in existingIds }
+                                .map { (email, label) ->
+                                    AllowedEmail(
+                                        id = email,
+                                        email = email,
+                                        label = "$label (પહેલેથી મંજૂર)",
+                                        active = true
+                                    )
+                                }
+                            (approvedList + defaults).sortedBy { it.email }
+                        }
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 240.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(approvedList, key = { it.email }) { entry ->
+                            items(mergedList, key = { it.email }) { entry ->
+                                val isPersisted = approvedList.any { it.email == entry.email }
                                 Surface(
                                     color = if (entry.active) Color(0xFFF8FAFC) else Color(0xFFFEF2F2),
                                     shape = RoundedCornerShape(12.dp),
@@ -283,7 +291,15 @@ fun ApprovedEmailsDialog(
                                             checked = entry.active,
                                             onCheckedChange = { checked ->
                                                 scope.launch {
-                                                    val res = repository.setEmailActive(entry.email, entry.label, checked)
+                                                    val cleanLabel = PRE_APPROVED_STAFF_EMAILS[entry.email] ?: entry.label
+                                                    val res = if (!isPersisted) {
+                                                        val addRes = repository.addApprovedEmail(entry.email, cleanLabel)
+                                                        if (addRes.isSuccess && !checked) {
+                                                            repository.setEmailActive(entry.email, cleanLabel, false)
+                                                        } else addRes
+                                                    } else {
+                                                        repository.setEmailActive(entry.email, entry.label, checked)
+                                                    }
                                                     if (res.isFailure) {
                                                         onShowToast("બદલાવ સેવ ન થયો", true)
                                                     }
@@ -293,9 +309,22 @@ fun ApprovedEmailsDialog(
                                         IconButton(
                                             onClick = {
                                                 scope.launch {
-                                                    val res = repository.removeApprovedEmail(entry.email)
+                                                    val res = if (isPersisted && !PRE_APPROVED_STAFF_EMAILS.containsKey(entry.email)) {
+                                                        repository.removeApprovedEmail(entry.email)
+                                                    } else {
+                                                        val cleanLabel = PRE_APPROVED_STAFF_EMAILS[entry.email] ?: entry.label
+                                                        val addRes = if (!isPersisted) {
+                                                            repository.addApprovedEmail(entry.email, cleanLabel)
+                                                        } else Result.success(Unit)
+                                                        if (addRes.isSuccess) {
+                                                            repository.setEmailActive(entry.email, cleanLabel, false)
+                                                        } else addRes
+                                                    }
                                                     if (res.isSuccess) {
-                                                        onShowToast("ઈમેલ દૂર થયો", false)
+                                                        onShowToast(
+                                                            if (PRE_APPROVED_STAFF_EMAILS.containsKey(entry.email)) "ઈમેલ બંધ થયો" else "ઈમેલ દૂર થયો",
+                                                            false
+                                                        )
                                                     } else {
                                                         onShowToast("દૂર ન થઈ શક્યો", true)
                                                     }
