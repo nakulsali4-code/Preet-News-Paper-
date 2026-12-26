@@ -90,5 +90,33 @@ service cloud.firestore {
       // Only the creator can remove approved emails
       allow delete: if isCreator() && isValidEmailId(emailId);
     }
+
+    function isValidUpdateConfig(data) {
+      return data.target is string &&
+        data.target.size() >= 3 &&
+        data.target.size() <= 300 &&
+        data.updatedBy is string &&
+        data.updatedBy == request.auth.uid &&
+        data.updatedAt is timestamp &&
+        data.updatedAt <= request.time;
+    }
+
+    match /app_config/{docId} {
+      // Only the single 'update' config doc is readable by verified signed-in staff phones
+      allow get: if isVerifiedEmail() && docId == 'update';
+      allow list, delete: if false;
+
+      // Only the creator can publish or change the shared APK update source
+      allow create: if isCreator() &&
+        docId == 'update' &&
+        incoming().keys().hasAll(['target', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['target', 'updatedBy', 'updatedAt']) &&
+        isValidUpdateConfig(incoming());
+
+      allow update: if isCreator() &&
+        docId == 'update' &&
+        isValidUpdateConfig(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['target', 'updatedBy', 'updatedAt']);
+    }
   }
 }

@@ -85,17 +85,21 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.AllowedEmailsRepository
 import com.example.data.AppConstants
+import com.example.data.AppUpdater
 import com.example.data.BannerTheme
 import com.example.data.PersonalSettingsStore
+import com.example.data.UpdateCheckResult
 import com.example.data.UserSettings
 import com.example.data.isCreatorEmail
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutGoogle
 import com.example.ui.components.ApprovedEmailsDialog
+import com.example.ui.components.AutoUpdatePromptDialog
 import com.example.ui.components.UpdateCheckDialog
 import com.example.ui.screens.BillingScreen
 import com.example.ui.screens.DashboardScreen
@@ -254,6 +258,27 @@ fun PreetNewsApp(
     val googleUid = firebaseUser!!.uid
 
     key(googleUid) {
+        var availableAutoUpdate by remember { mutableStateOf<UpdateCheckResult.Found?>(null) }
+        var autoUpdateChecked by remember { mutableStateOf(false) }
+
+        // Silent background APK update check for every approved staff member on app launch.
+        // Uses the shared Firestore update source if set by Nakul, falling back to local default.
+        LaunchedEffect(googleUid) {
+            if (!autoUpdateChecked) {
+                autoUpdateChecked = true
+                val cloudTarget = allowedEmailsRepository.fetchSharedUpdateTarget().getOrNull()
+                if (!cloudTarget.isNullOrBlank()) {
+                    AppUpdater.saveTarget(context, cloudTarget)
+                }
+                val check = AppUpdater.checkLatestUpdate(context, cloudTarget)
+                if (check is UpdateCheckResult.Found &&
+                    AppUpdater.shouldPromptAutoUpdate(context, check.tagName, BuildConfig.VERSION_NAME)
+                ) {
+                    availableAutoUpdate = check
+                }
+            }
+        }
+
         val currentUser = state.currentUser
         if (!state.isLoggedIn || currentUser == null) {
             LoginScreen(
@@ -266,7 +291,10 @@ fun PreetNewsApp(
                 UpdateCheckDialog(
                     onDismiss = { showUpdateDialog = false },
                     onSyncDataNow = viewModel::refreshNow,
-                    onShowToast = viewModel::showToast
+                    onShowToast = viewModel::showToast,
+                    onSaveTargetCloud = if (isCreatorAccount) {
+                        { newTarget -> allowedEmailsRepository.saveSharedUpdateTarget(newTarget) }
+                    } else null
                 )
             }
         } else {
@@ -524,7 +552,24 @@ fun PreetNewsApp(
             }
         }
     }
-    }
+        }
+
+        availableAutoUpdate?.let { update ->
+            AutoUpdatePromptDialog(
+                update = update,
+                onUpdateNow = {
+                    AppUpdater.markTagHandled(context, update.tagName)
+                    val ok = AppUpdater.openDownloadUrl(context, update.downloadUrl)
+                    if (!ok) {
+                        viewModel.showToast("ડાઉનલોડ લિંક ખુલી શકી નથી", true)
+                    }
+                    availableAutoUpdate = null
+                },
+                onLater = {
+                    availableAutoUpdate = null
+                }
+            )
+        }
     }
 }
 

@@ -34,12 +34,37 @@
         }
       },
       "required": ["email", "label", "active", "addedBy", "createdAt", "updatedAt"]
+    },
+    "AppUpdateConfig": {
+      "title": "AppUpdateConfig",
+      "description": "Creator-managed APK update source (GitHub owner/repo or https:// APK link) shared with all approved staff phones.",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "GitHub owner/repo slug or direct https:// APK URL (1 to 300 chars)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator who updated the config."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["target", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
     "/allowed_emails/{emailId}": {
       "schema": { "$ref": "#/entities/AllowedEmail" },
       "description": "Creator-managed allowlist of verified Google email addresses allowed to access the app."
+    },
+    "/app_config/{docId}": {
+      "schema": { "$ref": "#/entities/AppUpdateConfig" },
+      "description": "Shared app configuration (specifically /app_config/update) readable by verified users and writable only by the creator."
     }
   }
 }

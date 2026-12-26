@@ -288,4 +288,55 @@ class AllowedEmailsRepository(private val db: FirebaseFirestore) {
             Result.failure(e)
         }
     }
+
+    /**
+     * Reads the shared APK update source (GitHub owner/repo or https:// APK link)
+     * so all approved staff phones automatically check the latest release link.
+     */
+    suspend fun fetchSharedUpdateTarget(): Result<String?> {
+        val docPath = "app_config/update"
+        return try {
+            val uid = requireUserId()
+            if (uid.isBlank()) return Result.success(null)
+            val snapshot = db.collection("app_config")
+                .document("update")
+                .get()
+                .await()
+            val target = snapshot.getString("target")?.trim()?.takeIf { it.isNotEmpty() }
+            Result.success(target)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Saves the shared APK update source to Firestore (creator only).
+     */
+    suspend fun saveSharedUpdateTarget(rawTarget: String): Result<Unit> {
+        val docPath = "app_config/update"
+        return try {
+            val uid = requireCreator()
+            val cleaned = rawTarget.trim()
+            require(cleaned.length in 3..300) { "માન્ય GitHub repo અથવા https:// લિંક નાખો." }
+            db.collection("app_config")
+                .document("update")
+                .set(
+                    mapOf(
+                        "target" to cleaned,
+                        "updatedBy" to uid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
 }

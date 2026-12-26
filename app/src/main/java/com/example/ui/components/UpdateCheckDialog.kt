@@ -62,7 +62,8 @@ import kotlinx.coroutines.launch
 fun UpdateCheckDialog(
     onDismiss: () -> Unit,
     onSyncDataNow: () -> Unit,
-    onShowToast: (String, Boolean) -> Unit
+    onShowToast: (String, Boolean) -> Unit,
+    onSaveTargetCloud: (suspend (String) -> Result<Unit>)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -182,6 +183,7 @@ fun UpdateCheckDialog(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Button(
                                     onClick = {
+                                        AppUpdater.markTagHandled(context, found.tagName)
                                         val ok = AppUpdater.openDownloadUrl(context, found.downloadUrl)
                                         if (!ok) {
                                             onShowToast("ડાઉનલોડ લિંક ખુલી શકી નથી", true)
@@ -302,9 +304,17 @@ fun UpdateCheckDialog(
                         Button(
                             onClick = {
                                 if (AppUpdater.saveTarget(context, targetInput)) {
-                                    onShowToast("અપડેટ લિંક સેવ થઈ ગઈ ✅", false)
-                                    showSettings = false
-                                    runCheck()
+                                    val savedSlug = AppUpdater.getSavedTarget(context)
+                                    scope.launch {
+                                        val cloudRes = onSaveTargetCloud?.invoke(savedSlug)
+                                        if (cloudRes == null || cloudRes.isSuccess) {
+                                            onShowToast("અપડેટ લિંક બધા ફોન માટે સેવ થઈ ગઈ ✅", false)
+                                        } else {
+                                            onShowToast("અહીં સેવ થઈ (ક્લાઉડ સિંક નિષ્ફળ)", true)
+                                        }
+                                        showSettings = false
+                                        runCheck()
+                                    }
                                 } else {
                                     onShowToast("માન્ય owner/repo અથવા https:// લિંક નાખો", true)
                                 }
@@ -327,6 +337,104 @@ fun UpdateCheckDialog(
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text("બંધ કરો", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+/**
+ * Automatic 1-tap update prompt shown to every approved staff member
+ * only when a newer release APK is available on the shared update source.
+ */
+@Composable
+fun AutoUpdatePromptDialog(
+    update: UpdateCheckResult.Found,
+    onUpdateNow: () -> Unit,
+    onLater: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onLater,
+        containerColor = Color.White,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = EmeraldDark,
+                    modifier = Modifier.size(26.dp)
+                )
+                Text(
+                    text = "નવું અપડેટ આવ્યું છે!",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    color = RoyalNavy
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    color = Color(0xFFECFDF5),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.5.dp, EmeraldGreen),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = buildString {
+                                append("નવું વર્ઝન: ${update.tagName}")
+                                if (update.publishedDate.isNotBlank()) {
+                                    append(" · ${update.publishedDate}")
+                                }
+                            },
+                            color = EmeraldDark,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.5.sp
+                        )
+                        Text(
+                            text = "હાલનું વર્ઝન: v${BuildConfig.VERSION_NAME}",
+                            color = SlateMuted,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Text(
+                    text = "નીચે 'અપડેટ કરો' દબાવો — જૂની એપ અનઇન્સ્ટોલ કર્યા વગર સીધી અપડેટ થઈ જશે. તમારું લોગિન અને ડેટા સલામત રહેશે.",
+                    color = SlateText,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onUpdateNow,
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("auto_update_now_button")
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("અપડેટ કરો", fontWeight = FontWeight.ExtraBold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onLater,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("auto_update_later_button")
+            ) {
+                Text("પછી", fontWeight = FontWeight.Bold, color = SlateMuted)
             }
         }
     )

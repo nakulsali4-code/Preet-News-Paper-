@@ -227,3 +227,46 @@ test("Staff user can get only their own approval doc and cannot list/read others
   );
   await assertFails(db.collection("allowed_emails").doc(STAFF_EMAIL).delete());
 });
+
+test("app_config/update: verified staff can get, only creator can write valid config", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const cDb = creatorDb();
+  const sDb = staffDb(STAFF_EMAIL, true, STAFF_UID);
+  const past = new Date(Date.now() - 2000);
+
+  await assertFails(unauthDb.collection("app_config").doc("update").get());
+  await assertFails(
+    sDb.collection("app_config").doc("update").set({
+      target: "evil/repo",
+      updatedBy: STAFF_UID,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(
+    cDb.collection("app_config").doc("update").set({
+      target: "nakulsali4-code/preet-newspaper",
+      updatedBy: CREATOR_UID,
+      updatedAt: past,
+    })
+  );
+
+  await assertSucceeds(sDb.collection("app_config").doc("update").get());
+  await assertFails(sDb.collection("app_config").get());
+  await assertFails(sDb.collection("app_config").doc("other").get());
+  await assertFails(
+    cDb.collection("app_config").doc("update").update({
+      target: "nakulsali4-code/preet-v2",
+      updatedBy: CREATOR_UID,
+      extra: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    cDb.collection("app_config").doc("update").update({
+      target: "nakulsali4-code/preet-v2",
+      updatedBy: CREATOR_UID,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});

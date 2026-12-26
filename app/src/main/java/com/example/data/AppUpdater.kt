@@ -26,6 +26,7 @@ sealed class UpdateCheckResult {
 object AppUpdater {
     private const val PREFS_NAME = "preet_updater_prefs"
     private const val KEY_REPO_OR_URL = "repo_or_apk_url"
+    private const val KEY_HANDLED_TAG = "last_handled_release_tag"
     const val DEFAULT_REPO = "nakulsali4-code/preet-newspaper-app"
 
     private val client by lazy {
@@ -38,6 +39,31 @@ object AppUpdater {
     fun getSavedTarget(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getString(KEY_REPO_OR_URL, DEFAULT_REPO).orEmpty().ifBlank { DEFAULT_REPO }
+    }
+
+    fun getLastHandledTag(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_HANDLED_TAG, "").orEmpty()
+    }
+
+    fun markTagHandled(context: Context, tagName: String) {
+        val cleaned = tagName.trim()
+        if (cleaned.isEmpty()) return
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_HANDLED_TAG, cleaned)
+            .apply()
+    }
+
+    fun shouldPromptAutoUpdate(context: Context, foundTag: String, currentVersionName: String): Boolean {
+        val tag = foundTag.trim()
+        if (tag.isEmpty() || tag == "ડાયરેક્ટ લિંક") return false
+        val normalizedTag = tag.removePrefix("v").removePrefix("V")
+        val normalizedCurrent = currentVersionName.trim().removePrefix("v").removePrefix("V")
+        if (normalizedTag.equals(normalizedCurrent, ignoreCase = true)) return false
+        val handled = getLastHandledTag(context)
+        if (handled.equals(tag, ignoreCase = true)) return false
+        return true
     }
 
     fun saveTarget(context: Context, raw: String): Boolean {
@@ -63,8 +89,11 @@ object AppUpdater {
         return match?.groupValues?.getOrNull(1)?.removeSuffix(".git")
     }
 
-    suspend fun checkLatestUpdate(context: Context): UpdateCheckResult = withContext(Dispatchers.IO) {
-        val target = getSavedTarget(context).trim()
+    suspend fun checkLatestUpdate(
+        context: Context,
+        targetOverride: String? = null
+    ): UpdateCheckResult = withContext(Dispatchers.IO) {
+        val target = targetOverride?.trim()?.takeIf { it.isNotEmpty() } ?: getSavedTarget(context).trim()
 
         // Direct APK link mode (e.g. Google Drive / direct HTTPS URL)
         if (target.startsWith("https://", ignoreCase = true) && !target.contains("github.com/")) {
