@@ -3,7 +3,10 @@ package com.example.ui.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
+import java.security.MessageDigest
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -37,11 +40,51 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-private fun formatCredentialError(e: Exception): String {
+private const val REGISTERED_APK_SHA1 = "AC:A1:DD:E4:5C:D9:D3:B0:AA:24:F8:AB:A3:13:D6:3A:80:65:A8:14"
+
+@Suppress("DEPRECATION")
+private fun getInstalledApkSha1(context: Context): String? {
+    return try {
+        val pm = context.packageManager
+        val certBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = info.signingInfo ?: return null
+            val sig = if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners.firstOrNull()
+            } else {
+                signingInfo.signingCertificateHistory.firstOrNull()
+            }
+            sig?.toByteArray()
+        } else {
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            info.signatures?.firstOrNull()?.toByteArray()
+        } ?: return null
+        val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+        digest.joinToString(":") { "%02X".format(it) }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun formatCredentialError(context: Context, e: Exception): String {
     val raw = e.message?.trim().orEmpty()
     val lower = raw.lowercase()
+    val isReauthOrConfig = lower.contains("28444") ||
+        lower.contains("developer console") ||
+        lower.contains("not set up") ||
+        lower.contains("reauth") ||
+        (lower.contains("16") && (lower.contains("account") || lower.contains("cancel") || lower.contains("[16]")))
+    if (isReauthOrConfig) {
+        val installedSha1 = getInstalledApkSha1(context)
+        if (!installedSha1.isNullOrBlank() && !installedSha1.equals(REGISTERED_APK_SHA1, ignoreCase = true)) {
+            return "આ તમારા ઈમેલની ભૂલ નથી!\nઆ APK ની SHA-1 અલગ છે (GitHub પર ખોટું keystore વપરાયું છે).\nAPK SHA-1: $installedSha1\nજરૂરી SHA-1: $REGISTERED_APK_SHA1"
+        }
+        val shaNote = if (!installedSha1.isNullOrBlank()) " (APK SHA-1 સાચી છે)" else ""
+        val detail = if (raw.isNotBlank()) "\n($raw)" else ""
+        return "આ તમારા ઈમેલની ભૂલ નથી!$shaNote\nGoogle Play Services એ [16] આપ્યું.$detail\nFirebase/Google Cloud માં OAuth Consent Screen તપાસો."
+    }
     return when {
-        e is GetCredentialProviderConfigurationException || lower.contains("provider") && lower.contains("config") ->
+        e is GetCredentialProviderConfigurationException || (lower.contains("provider") && lower.contains("config")) ->
             "આ ફોનમાં Google Credential સેવા ચાલુ નથી. Play Services અપડેટ કરો. ($raw)"
         e is GetCredentialUnsupportedException ->
             "આ ફોન વર્ઝન પર આ Google લોગિન પદ્ધતિ ઉપલબ્ધ નથી. બીજી રીત અજમાવો."
@@ -49,10 +92,6 @@ private fun formatCredentialError(e: Exception): String {
             "આ ફોનમાં કોઈ Google એકાઉન્ટ મળ્યું નથી. પહેલા ફોનમાં Gmail લોગિન કરો."
         e is FirebaseAuthException ->
             "Firebase લોગિન નિષ્ફળ (${e.errorCode}): ${e.localizedMessage ?: raw}"
-        lower.contains("28444") || lower.contains("developer console") || lower.contains("not set up") ->
-            "Google Cloud / SHA-1 સેટિંગ અધૂરું છે [28444]. કૃપા કરીને આ મેસેજનો સ્ક્રીનશોટ મોકલો."
-        lower.contains("16") && (lower.contains("reauth") || lower.contains("account")) || lower.contains("reauth") ->
-            "Google એકાઉન્ટ ફરી ચકાસણી નિષ્ફળ [16]. નીચે 'બીજી રીતથી લોગિન કરો' દબાવો અથવા Play Services અપડેટ કરો."
         lower.contains("network") || lower.contains("offline") || lower.contains("internet") ->
             "ઇન્ટરનેટ કનેક્શન તપાસો અને ફરી પ્રયાસ કરો."
         raw.isNotBlank() ->
@@ -145,7 +184,7 @@ private suspend fun completeCredentialSignIn(
     } catch (e: GetCredentialCancellationException) {
         Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
         if (isDiagnosticCancellation(e.message)) {
-            onAuthError(formatCredentialError(e))
+            onAuthError(formatCredentialError(activity, e))
         } else {
             val detail = e.message?.trim()?.takeIf { it.isNotBlank() }
             onAuthCancelled(detail)
@@ -154,10 +193,10 @@ private suspend fun completeCredentialSignIn(
         throw e
     } catch (e: GetCredentialException) {
         Log.e("Auth", "Google Credential Manager error: ${e.type} - ${e.message}", e)
-        onAuthError(formatCredentialError(e))
+        onAuthError(formatCredentialError(activity, e))
     } catch (e: Exception) {
         Log.e("Auth", "Google Sign-In failed", e)
-        onAuthError(formatCredentialError(e))
+        onAuthError(formatCredentialError(activity, e))
     }
 }
 
