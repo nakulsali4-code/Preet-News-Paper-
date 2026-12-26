@@ -111,9 +111,13 @@ fun LoginScreen(
         PersonalSettingsStore.load(context, selectedAccount.id)
     }
     val lang = personalSettings.language
-    val quote = remember(lang, personalSettings.customQuote) {
-        personalSettings.customQuote.takeIf { it.isNotBlank() }
-            ?: AppStrings.quotes(lang).random()
+    val quotesList = remember(lang) { AppStrings.quotes(lang) }
+    var quoteIndex by remember(lang) { mutableStateOf((0 until quotesList.size).random()) }
+    var quoteOverridden by remember(personalSettings.customQuote) { mutableStateOf(false) }
+    val quote = if (personalSettings.customQuote.isNotBlank() && !quoteOverridden) {
+        personalSettings.customQuote
+    } else {
+        quotesList[quoteIndex % quotesList.size]
     }
     val previewIcon = if (LocalInspectionMode.current) {
         painterResource(R.drawable.ic_launcher_art_v2_1798257973446)
@@ -202,11 +206,19 @@ fun LoginScreen(
                     // Eye-catching personal positive motivational quote shown on every app open
                     val isLightBanner = personalSettings.bannerTheme == BannerTheme.ELECTRIC_YELLOW
                     Surface(
+                        onClick = {
+                            if (quotesList.size > 1) {
+                                quoteIndex = (quoteIndex + 1) % quotesList.size
+                            }
+                            quoteOverridden = true
+                        },
                         shape = RoundedCornerShape(14.dp),
                         color = Color.Transparent,
                         border = BorderStroke(2.dp, CrimsonRed),
                         shadowElevation = 6.dp,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                     ) {
                         Row(
                             modifier = Modifier

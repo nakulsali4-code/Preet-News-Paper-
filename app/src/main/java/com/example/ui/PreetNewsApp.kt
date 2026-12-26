@@ -373,9 +373,23 @@ fun PreetNewsApp(
     var showSettings by remember { mutableStateOf(false) }
 
     val lang = userSettings.language
-    val dailyQuote = remember(lang, userSettings.customQuote) {
-        userSettings.customQuote.takeIf { it.isNotBlank() }
-            ?: AppStrings.quotes(lang).random()
+    val quotesList = remember(lang) { AppStrings.quotes(lang) }
+    var quoteIndex by remember(lang) {
+        mutableIntStateOf((0 until quotesList.size).random())
+    }
+    var quoteOverriddenByRefresh by remember(userSettings.customQuote) {
+        mutableStateOf(false)
+    }
+    val nextQuote: () -> Unit = {
+        if (quotesList.size > 1) {
+            quoteIndex = (quoteIndex + 1) % quotesList.size
+        }
+        quoteOverriddenByRefresh = true
+    }
+    val dailyQuote = if (userSettings.customQuote.isNotBlank() && !quoteOverriddenByRefresh) {
+        userSettings.customQuote
+    } else {
+        quotesList[quoteIndex % quotesList.size]
     }
 
     val baseDensity = LocalDensity.current
@@ -426,7 +440,8 @@ fun PreetNewsApp(
                         if (userSettings.showQuoteBanner) {
                             PositiveQuoteBanner(
                                 quote = dailyQuote,
-                                settings = userSettings
+                                settings = userSettings,
+                                onClick = nextQuote
                             )
                         }
                     }
@@ -532,7 +547,10 @@ fun PreetNewsApp(
                                 onResetSettings = {
                                     userSettings = PersonalSettingsStore.reset(context, currentUser.id)
                                 },
-                                onSyncNow = viewModel::refreshNow,
+                                onSyncNow = {
+                                    nextQuote()
+                                    viewModel.refreshNow()
+                                },
                                 onLogout = viewModel::logout,
                                 onBack = { showSettings = false },
                                 onShowToast = viewModel::showToast,
@@ -562,7 +580,10 @@ fun PreetNewsApp(
                             when (state.currentTab) {
                                 AppTab.DASHBOARD -> DashboardScreen(
                                     state = state,
-                                    onRefresh = viewModel::refreshNow,
+                                    onRefresh = {
+                                        nextQuote()
+                                        viewModel.refreshNow()
+                                    },
                                     onEditEntry = viewModel::startEditingEntry,
                                     onDeleteEntry = viewModel::deleteEntry
                                 )
@@ -849,7 +870,8 @@ private fun AppTopHeader(
 @Composable
 private fun PositiveQuoteBanner(
     quote: String,
-    settings: UserSettings
+    settings: UserSettings,
+    onClick: () -> Unit = {}
 ) {
     val isYellow = settings.bannerTheme == BannerTheme.ELECTRIC_YELLOW
     val bgBrush = if (isYellow) {
@@ -883,6 +905,7 @@ private fun PositiveQuoteBanner(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .testTag("positive_quote_banner")
     ) {
         Box(
@@ -899,6 +922,7 @@ private fun PositiveQuoteBanner(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center

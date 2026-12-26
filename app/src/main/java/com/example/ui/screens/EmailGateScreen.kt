@@ -36,7 +36,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,7 +82,8 @@ fun EmailGateScreen(
     onRetryCheck: () -> Unit,
     onSwitchAccount: () -> Unit
 ) {
-    val quote = remember { PositiveMorningQuotes.random() }
+    var quoteIndex by remember { mutableIntStateOf((0 until PositiveMorningQuotes.size).random()) }
+    val quote = PositiveMorningQuotes[quoteIndex % PositiveMorningQuotes.size]
     val previewIcon = if (LocalInspectionMode.current) {
         painterResource(R.drawable.ic_launcher_art_v2_1798257973446)
     } else null
@@ -151,11 +155,18 @@ fun EmailGateScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Surface(
+                    onClick = {
+                        if (PositiveMorningQuotes.size > 1) {
+                            quoteIndex = (quoteIndex + 1) % PositiveMorningQuotes.size
+                        }
+                    },
                     shape = RoundedCornerShape(14.dp),
                     color = Color.Transparent,
                     border = BorderStroke(2.dp, CrimsonRed),
                     shadowElevation = 6.dp,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     Row(
                         modifier = Modifier
