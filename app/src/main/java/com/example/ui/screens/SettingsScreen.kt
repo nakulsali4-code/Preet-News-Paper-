@@ -35,10 +35,13 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,12 +68,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.IconButton
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.AppConstants
 import com.example.data.AppLanguage
 import com.example.data.BannerTheme
 import com.example.data.FontScaleOption
@@ -106,7 +115,10 @@ fun SettingsScreen(
     googleEmail: String? = null,
     isCreator: Boolean = false,
     onManageApprovedEmails: (() -> Unit)? = null,
-    onSwitchGoogleAccount: (() -> Unit)? = null
+    onSwitchGoogleAccount: (() -> Unit)? = null,
+    hasCustomPassword: Boolean = false,
+    onChangePassword: ((current: String, newPw: String, confirmPw: String) -> Pair<Boolean, String>)? = null,
+    onResetPassword: ((current: String) -> Pair<Boolean, String>)? = null
 ) {
     BackHandler(onBack = onBack)
 
@@ -115,6 +127,12 @@ fun SettingsScreen(
     val lang = settings.language
 
     var customQuoteDraft by remember(settings.customQuote) { mutableStateOf(settings.customQuote) }
+    var currentPw by remember(user.id) { mutableStateOf("") }
+    var newPw by remember(user.id) { mutableStateOf("") }
+    var confirmPw by remember(user.id) { mutableStateOf("") }
+    var showPw by remember(user.id) { mutableStateOf(false) }
+    var customPwActive by remember(user.id, hasCustomPassword) { mutableStateOf(hasCustomPassword) }
+    var pwStatusMsg by remember(user.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
 
     // Zero-permission Android Photo Picker for custom personal wallpaper
     val photoPicker = rememberLauncherForActivityResult(
@@ -526,6 +544,138 @@ fun SettingsScreen(
                             Text(opt.label(lang), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                         }
                     }
+                }
+            }
+        }
+
+        // 4b. Change My Password Card (Personal per-staff account)
+        if (onChangePassword != null) {
+            item {
+                SettingsCard(
+                    icon = Icons.Rounded.Lock,
+                    title = "મારો પાસવર્ડ બદલો (${AppConstants.STAFF_NAMES_GU[user.id] ?: user.name})",
+                    accent = CrimsonRed
+                ) {
+                    if (customPwActive) {
+                        Surface(
+                            color = Color(0xFFECFDF5),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "✓ તમારો પર્સનલ પાસવર્ડ ચાલુ છે",
+                                color = EmeraldDark,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                    val visual = if (showPw) VisualTransformation.None else PasswordVisualTransformation()
+                    val trailingEye: @Composable () -> Unit = {
+                        IconButton(onClick = { showPw = !showPw }) {
+                            Icon(
+                                imageVector = if (showPw) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "પાસવર્ડ બતાવો/છુપાવો"
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = currentPw,
+                        onValueChange = { currentPw = it; pwStatusMsg = null },
+                        label = { Text("હાલનો પાસવર્ડ", fontSize = 12.sp) },
+                        singleLine = true,
+                        visualTransformation = visual,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        trailingIcon = trailingEye,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_current_password_input")
+                    )
+                    OutlinedTextField(
+                        value = newPw,
+                        onValueChange = { newPw = it; pwStatusMsg = null },
+                        label = { Text("નવો પાસવર્ડ (ઓછામાં ઓછા 4 અંક)", fontSize = 12.sp) },
+                        singleLine = true,
+                        visualTransformation = visual,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_new_password_input")
+                    )
+                    OutlinedTextField(
+                        value = confirmPw,
+                        onValueChange = { confirmPw = it; pwStatusMsg = null },
+                        label = { Text("ફરીથી નવો પાસવર્ડ", fontSize = 12.sp) },
+                        singleLine = true,
+                        visualTransformation = visual,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_confirm_password_input")
+                    )
+                    pwStatusMsg?.let { (msg, isError) ->
+                        Text(
+                            text = msg,
+                            color = if (isError) CrimsonRed else EmeraldDark,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val (ok, msg) = onChangePassword(currentPw, newPw, confirmPw)
+                            pwStatusMsg = msg to !ok
+                            onShowToast(msg, !ok)
+                            if (ok) {
+                                customPwActive = true
+                                currentPw = ""
+                                newPw = ""
+                                confirmPw = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_change_password_button")
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("પાસવર્ડ બદલો", fontWeight = FontWeight.ExtraBold)
+                    }
+                    if (customPwActive && onResetPassword != null) {
+                        OutlinedButton(
+                            onClick = {
+                                val (ok, msg) = onResetPassword(currentPw)
+                                pwStatusMsg = msg to !ok
+                                onShowToast(msg, !ok)
+                                if (ok) {
+                                    customPwActive = false
+                                    currentPw = ""
+                                    newPw = ""
+                                    confirmPw = ""
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_reset_password_button")
+                        ) {
+                            Text("મૂળ પાસવર્ડ પર પાછા જાઓ", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                    Text(
+                        text = "આ પાસવર્ડ ફક્ત તમારા પોતાના એકાઉન્ટ માટે આ ફોનમાં બદલાશે. Google Sheet સિંક આપોઆપ ચાલુ રહેશે.",
+                        color = SlateMuted,
+                        fontSize = 11.sp
+                    )
                 }
             }
         }

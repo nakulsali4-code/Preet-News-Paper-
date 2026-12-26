@@ -508,6 +508,13 @@ fun PreetNewsApp(
                                         firebaseUser = null
                                         gateState = EmailGateState.NeedsSignIn()
                                     }
+                                },
+                                hasCustomPassword = viewModel.hasCustomPasswordForCurrentUser(),
+                                onChangePassword = { cur, next, confirm ->
+                                    viewModel.changeOwnPassword(cur, next, confirm)
+                                },
+                                onResetPassword = { cur ->
+                                    viewModel.resetOwnPasswordToDefault(cur)
                                 }
                             )
                         } else {

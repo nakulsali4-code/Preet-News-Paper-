@@ -15,6 +15,7 @@ import com.example.data.LocalCache
 import com.example.data.PaperEntry
 import com.example.data.PaperRate
 import com.example.data.PaymentAllocation
+import com.example.data.PersonalPasswordStore
 import com.example.data.CustomerPayment
 import com.example.data.ReminderItem
 import com.example.data.Society
@@ -118,15 +119,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
         _uiState.update { it.copy(isLoggingIn = true, loginError = "") }
         viewModelScope.launch {
+            val app = getApplication<Application>()
+            val effectivePassword: String = if (PersonalPasswordStore.hasCustomPassword(app, userId)) {
+                if (!PersonalPasswordStore.matchesCustomPassword(app, userId, password)) {
+                    _uiState.update { it.copy(isLoggingIn = false, loginError = "પાસવર્ડ ખોટો છે") }
+                    return@launch
+                }
+                val decrypted = PersonalPasswordStore.getDecryptedSyncPassword(app, userId)
+                if (decrypted.isNullOrBlank()) {
+                    // Keystore invalidated — clear custom lock and fall back to server verification
+                    PersonalPasswordStore.clearCustomPassword(app, userId)
+                    password
+                } else {
+                    decrypted
+                }
+            } else {
+                password
+            }
+
             val cached = withContext(Dispatchers.IO) { cache.load(userId) }
             val fastHashOk = cached != null && withContext(Dispatchers.IO) {
-                cache.matchesVerifiedSessionHash(userId, password)
+                cache.matchesVerifiedSessionHash(userId, effectivePassword)
             }
 
             if (cached != null && fastHashOk) {
                 // Open instantly from cache, then verify & sync live with server in background
                 authUser = userId
-                authPassword = password
+                authPassword = effectivePassword
                 _uiState.update {
                     it.copy(
                         isLoggedIn = true,
@@ -142,7 +161,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 startAutoPolling()
                 launch {
-                    when (val verRes = syncApi.checkVersion(userId, password)) {
+                    when (val verRes = syncApi.checkVersion(userId, effectivePassword)) {
                         is ApiResult.Success -> {
                             if (verRes.value != cached.version) {
                                 pullFromServer(force = true)
@@ -151,7 +170,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         is ApiResult.Error -> {
                             val msg = verRes.message
                             if (msg.contains("પાસવર્ડ") || msg.contains("બ્લોક") || msg.contains("ખોટો")) {
-                                withContext(Dispatchers.IO) { cache.clear(userId) }
+                                withContext(Dispatchers.IO) {
+                                    cache.clear(userId)
+                                    PersonalPasswordStore.clearCustomPassword(app, userId)
+                                }
                                 authUser = null
                                 authPassword = null
                                 autoPollJob?.cancel()
@@ -165,11 +187,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             if (cached != null) {
-                when (val verRes = syncApi.checkVersion(userId, password)) {
+                when (val verRes = syncApi.checkVersion(userId, effectivePassword)) {
                     is ApiResult.Success -> {
-                        withContext(Dispatchers.IO) { cache.saveVerifiedSessionHash(userId, password) }
+                        withContext(Dispatchers.IO) { cache.saveVerifiedSessionHash(userId, effectivePassword) }
                         authUser = userId
-                        authPassword = password
+                        authPassword = effectivePassword
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
@@ -194,16 +216,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } else {
-                when (val pullRes = syncApi.pull(userId, password)) {
+                when (val pullRes = syncApi.pull(userId, effectivePassword)) {
                     is ApiResult.Success -> {
                         val loadedDb = pullRes.value.data ?: AppDatabase()
                         val version = pullRes.value.version
                         withContext(Dispatchers.IO) {
                             cache.save(userId, version, loadedDb)
-                            cache.saveVerifiedSessionHash(userId, password)
+                            cache.saveVerifiedSessionHash(userId, effectivePassword)
                         }
                         authUser = userId
-                        authPassword = password
+                        authPassword = effectivePassword
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
@@ -254,14 +276,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun verifyPendingOwnerLine(password: String) {
         val user = authUser ?: return
+        val activeSyncPw = authPassword ?: return
         val targetLine = _uiState.value.pendingOwnerLine ?: return
         if (password.isBlank()) {
             _uiState.update { it.copy(linePasswordError = "પાસવર્ડ લખો") }
             return
         }
+        val app = getApplication<Application>()
+        if (PersonalPasswordStore.hasCustomPassword(app, user)) {
+            if (!PersonalPasswordStore.matchesCustomPassword(app, user, password)) {
+                _uiState.update { it.copy(linePasswordError = "પાસવર્ડ ખોટો છે") }
+                return
+            }
+            _uiState.update {
+                it.copy(
+                    isVerifyingLinePassword = false,
+                    selectedOwnerLine = targetLine,
+                    pendingOwnerLine = null,
+                    showLinePicker = false,
+                    linePasswordError = ""
+                )
+            }
+            return
+        }
         _uiState.update { it.copy(isVerifyingLinePassword = true, linePasswordError = "") }
         viewModelScope.launch {
-            when (val res = syncApi.checkVersion(user, password)) {
+            when (val res = syncApi.checkVersion(user, password.ifBlank { activeSyncPw })) {
                 is ApiResult.Success -> {
                     _uiState.update {
                         it.copy(
@@ -284,6 +324,52 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    fun hasCustomPasswordForCurrentUser(): Boolean {
+        val user = authUser ?: return false
+        return PersonalPasswordStore.hasCustomPassword(getApplication(), user)
+    }
+
+    fun changeOwnPassword(
+        currentPassword: String,
+        newPassword: String,
+        confirmPassword: String
+    ): Pair<Boolean, String> {
+        val user = authUser ?: return false to "પહેલા લોગિન કરો"
+        val syncPw = authPassword ?: return false to "પહેલા લોગિન કરો"
+        val app = getApplication<Application>()
+
+        if (currentPassword.isBlank()) return false to "હાલનો પાસવર્ડ લખો"
+        val currentMatches = if (PersonalPasswordStore.hasCustomPassword(app, user)) {
+            PersonalPasswordStore.matchesCustomPassword(app, user, currentPassword)
+        } else {
+            currentPassword == syncPw
+        }
+        if (!currentMatches) return false to "હાલનો પાસવર્ડ ખોટો છે"
+
+        if (newPassword.length < 4) return false to "નવો પાસવર્ડ ઓછામાં ઓછા 4 અંકનો રાખો"
+        if (newPassword != confirmPassword) return false to "બંને નવા પાસવર્ડ સરખા નથી"
+
+        val saved = PersonalPasswordStore.setCustomPassword(app, user, syncPw, newPassword)
+        return if (saved) {
+            true to "તમારો પાસવર્ડ બદલાઈ ગયો છે ✓"
+        } else {
+            false to "પાસવર્ડ સેવ થઈ શક્યો નથી"
+        }
+    }
+
+    fun resetOwnPasswordToDefault(currentPassword: String): Pair<Boolean, String> {
+        val user = authUser ?: return false to "પહેલા લોગિન કરો"
+        val app = getApplication<Application>()
+        if (!PersonalPasswordStore.hasCustomPassword(app, user)) {
+            return true to "હાલ મૂળ પાસવર્ડ જ ચાલુ છે"
+        }
+        if (!PersonalPasswordStore.matchesCustomPassword(app, user, currentPassword)) {
+            return false to "મૂળ પાસવર્ડ પર પાછા જવા હાલનો સાચો પાસવર્ડ લખો"
+        }
+        PersonalPasswordStore.clearCustomPassword(app, user)
+        return true to "મૂળ પાસવર્ડ ફરી ચાલુ થઈ ગયો છે ✓"
     }
 
     fun cancelPendingOwnerLine() {
