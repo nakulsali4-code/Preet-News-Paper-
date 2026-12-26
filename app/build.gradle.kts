@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.preetnews.kpqzrt"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = (project.findProperty("APP_VERSION_CODE") as String?)?.toIntOrNull() ?: 1
+    versionName = (project.findProperty("APP_VERSION_NAME") as String?)?.takeIf { it.isNotBlank() } ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

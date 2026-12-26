@@ -55,12 +55,28 @@ object AppUpdater {
             .apply()
     }
 
+    fun isNewerVersion(remoteTag: String, currentVersionName: String): Boolean {
+        val cleanRemote = remoteTag.trim().removePrefix("v").removePrefix("V")
+        val cleanCurrent = currentVersionName.trim().removePrefix("v").removePrefix("V")
+        if (cleanRemote.isEmpty() || cleanRemote == "ડાયરેક્ટ લિંક") return false
+        val remoteParts = cleanRemote.split('.').map { it.takeWhile { ch -> ch.isDigit() }.toIntOrNull() }
+        val currentParts = cleanCurrent.split('.').map { it.takeWhile { ch -> ch.isDigit() }.toIntOrNull() }
+        if (remoteParts.any { it == null } || currentParts.any { it == null }) {
+            return !cleanRemote.equals(cleanCurrent, ignoreCase = true)
+        }
+        val maxLen = maxOf(remoteParts.size, currentParts.size)
+        for (i in 0 until maxLen) {
+            val r = remoteParts.getOrNull(i) ?: 0
+            val c = currentParts.getOrNull(i) ?: 0
+            if (r != c) return r > c
+        }
+        return false
+    }
+
     fun shouldPromptAutoUpdate(context: Context, foundTag: String, currentVersionName: String): Boolean {
         val tag = foundTag.trim()
         if (tag.isEmpty() || tag == "ડાયરેક્ટ લિંક") return false
-        val normalizedTag = tag.removePrefix("v").removePrefix("V")
-        val normalizedCurrent = currentVersionName.trim().removePrefix("v").removePrefix("V")
-        if (normalizedTag.equals(normalizedCurrent, ignoreCase = true)) return false
+        if (!isNewerVersion(tag, currentVersionName)) return false
         val handled = getLastHandledTag(context)
         if (handled.equals(tag, ignoreCase = true)) return false
         return true

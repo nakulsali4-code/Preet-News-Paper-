@@ -148,57 +148,86 @@ fun UpdateCheckDialog(
 
                     result is UpdateCheckResult.Found -> {
                         val found = result as UpdateCheckResult.Found
-                        Surface(
-                            color = Color(0xFFECFDF5),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.5.dp, EmeraldGreen),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                        val hasNewer = found.tagName == "ડાયરેક્ટ લિંક" ||
+                            AppUpdater.isNewerVersion(found.tagName, BuildConfig.VERSION_NAME)
+                        if (!hasNewer) {
+                            Surface(
+                                color = Color(0xFFEFF6FF),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.5.dp, RoyalNavy.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = "✅ નવું અપડેટ ઉપલબ્ધ છે!",
-                                    color = EmeraldDark,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 14.sp
-                                )
-                                Text(
-                                    text = buildString {
-                                        append("વર્ઝન: ${found.tagName}")
-                                        if (found.publishedDate.isNotBlank()) {
-                                            append(" · ${found.publishedDate}")
-                                        }
-                                    },
-                                    color = SlateText,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    text = "નીચે બટન દબાવો — GitHub ખોલ્યા વગર સીધી APK ડાઉનલોડ થઈ જશે.",
-                                    color = SlateMuted,
-                                    fontSize = 11.sp
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Button(
-                                    onClick = {
-                                        AppUpdater.markTagHandled(context, found.tagName)
-                                        val ok = AppUpdater.openDownloadUrl(context, found.downloadUrl)
-                                        if (!ok) {
-                                            onShowToast("ડાઉનલોડ લિંક ખુલી શકી નથી", true)
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .testTag("download_apk_update_button")
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("APK ડાઉનલોડ કરો", fontWeight = FontWeight.ExtraBold)
+                                    Text(
+                                        text = "✅ તમારી એપ અપ-ટૂ-ડેટ છે!",
+                                        color = RoyalNavy,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        text = "હાલનું વર્ઝન (v${BuildConfig.VERSION_NAME}) જ લેટેસ્ટ છે. કોઈ નવું અપડેટ બાકી નથી.",
+                                        color = SlateMuted,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        } else {
+                            Surface(
+                                color = Color(0xFFECFDF5),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.5.dp, EmeraldGreen),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "✅ નવું અપડેટ ઉપલબ્ધ છે!",
+                                        color = EmeraldDark,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append("વર્ઝન: ${found.tagName}")
+                                            if (found.publishedDate.isNotBlank()) {
+                                                append(" · ${found.publishedDate}")
+                                            }
+                                        },
+                                        color = SlateText,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        text = "નીચે બટન દબાવો — GitHub ખોલ્યા વગર સીધી APK ડાઉનલોડ થઈ જશે.",
+                                        color = SlateMuted,
+                                        fontSize = 11.sp
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Button(
+                                        onClick = {
+                                            AppUpdater.markTagHandled(context, found.tagName)
+                                            val ok = AppUpdater.openDownloadUrl(context, found.downloadUrl)
+                                            if (!ok) {
+                                                onShowToast("ડાઉનલોડ લિંક ખુલી શકી નથી", true)
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("download_apk_update_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("APK ડાઉનલોડ કરો", fontWeight = FontWeight.ExtraBold)
+                                    }
                                 }
                             }
                         }
