@@ -439,3 +439,62 @@ fun AutoUpdatePromptDialog(
         }
     )
 }
+
+/**
+ * Eye-catching clickable banner pinned at the very top of the screen
+ * whenever a newer APK release is available.
+ */
+@Composable
+fun TopUpdateAvailableBanner(
+    update: UpdateCheckResult.Found,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = EmeraldDark,
+        border = BorderStroke(2.dp, AmberGold),
+        shadowElevation = 6.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("top_update_available_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = "નવું અપડેટ",
+                tint = AmberGold,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "નવું અપડેટ આવ્યું છે (${update.tagName}) — અહીં ક્લિક કરીને અપડેટ કરો",
+                color = Color.White,
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Surface(
+                color = AmberGold,
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "અપડેટ",
+                    color = SlateText,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}

@@ -100,6 +100,7 @@ import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutGoogle
 import com.example.ui.components.ApprovedEmailsDialog
 import com.example.ui.components.AutoUpdatePromptDialog
+import com.example.ui.components.TopUpdateAvailableBanner
 import com.example.ui.components.UpdateCheckDialog
 import com.example.ui.screens.BillingScreen
 import com.example.ui.screens.DashboardScreen
@@ -259,9 +260,19 @@ fun PreetNewsApp(
 
     key(googleUid) {
         var availableAutoUpdate by remember { mutableStateOf<UpdateCheckResult.Found?>(null) }
+        var showAutoUpdatePopup by remember { mutableStateOf(false) }
         var autoUpdateChecked by remember { mutableStateOf(false) }
 
-        // Silent background APK update check for every approved staff member on app launch.
+        val triggerAutoUpdateInstall: (UpdateCheckResult.Found) -> Unit = { update ->
+            AppUpdater.markTagHandled(context, update.tagName)
+            val ok = AppUpdater.openDownloadUrl(context, update.downloadUrl)
+            if (!ok) {
+                viewModel.showToast("ડાઉનલોડ લિંક ખુલી શકી નથી", true)
+            }
+            showAutoUpdatePopup = false
+        }
+
+        // Silent background APK update check for every approved staff member (including Nakul).
         // Uses the shared Firestore update source if set by Nakul, falling back to local default.
         LaunchedEffect(googleUid) {
             if (!autoUpdateChecked) {
@@ -275,18 +286,32 @@ fun PreetNewsApp(
                     AppUpdater.shouldPromptAutoUpdate(context, check.tagName, BuildConfig.VERSION_NAME)
                 ) {
                     availableAutoUpdate = check
+                    showAutoUpdatePopup = true
                 }
             }
         }
 
         val currentUser = state.currentUser
         if (!state.isLoggedIn || currentUser == null) {
-            LoginScreen(
-                isLoading = state.isLoggingIn,
-                errorMessage = state.loginError,
-                onLogin = viewModel::login,
-                onOpenUpdate = { showUpdateDialog = true }
-            )
+            Column(modifier = Modifier.fillMaxSize()) {
+                availableAutoUpdate?.let { update ->
+                    TopUpdateAvailableBanner(
+                        update = update,
+                        onClick = { triggerAutoUpdateInstall(update) },
+                        modifier = Modifier
+                            .background(Color(0xFF065F46))
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                    )
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    LoginScreen(
+                        isLoading = state.isLoggingIn,
+                        errorMessage = state.loginError,
+                        onLogin = viewModel::login,
+                        onOpenUpdate = { showUpdateDialog = true }
+                    )
+                }
+            }
             if (showUpdateDialog) {
                 UpdateCheckDialog(
                     onDismiss = { showUpdateDialog = false },
@@ -333,6 +358,15 @@ fun PreetNewsApp(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        availableAutoUpdate?.let { update ->
+                            TopUpdateAvailableBanner(
+                                update = update,
+                                onClick = { triggerAutoUpdateInstall(update) },
+                                modifier = Modifier
+                                    .background(Color(0xFF065F46))
+                                    .windowInsetsPadding(WindowInsets.statusBars)
+                            )
+                        }
                         AppTopHeader(
                             state = state,
                             settings = userSettings,
@@ -345,7 +379,8 @@ fun PreetNewsApp(
                             onOpenNotes = {
                                 showSettings = false
                                 viewModel.switchTab(AppTab.NOTES)
-                            }
+                            },
+                            applyStatusBarInset = availableAutoUpdate == null
                         )
                         if (userSettings.showQuoteBanner) {
                             PositiveQuoteBanner(
@@ -554,21 +589,14 @@ fun PreetNewsApp(
     }
         }
 
-        availableAutoUpdate?.let { update ->
-            AutoUpdatePromptDialog(
-                update = update,
-                onUpdateNow = {
-                    AppUpdater.markTagHandled(context, update.tagName)
-                    val ok = AppUpdater.openDownloadUrl(context, update.downloadUrl)
-                    if (!ok) {
-                        viewModel.showToast("ડાઉનલોડ લિંક ખુલી શકી નથી", true)
-                    }
-                    availableAutoUpdate = null
-                },
-                onLater = {
-                    availableAutoUpdate = null
-                }
-            )
+        if (showAutoUpdatePopup) {
+            availableAutoUpdate?.let { update ->
+                AutoUpdatePromptDialog(
+                    update = update,
+                    onUpdateNow = { triggerAutoUpdateInstall(update) },
+                    onLater = { showAutoUpdatePopup = false }
+                )
+            }
         }
     }
 }
@@ -580,7 +608,8 @@ private fun AppTopHeader(
     onLogout: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenLineSwitcher: () -> Unit,
-    onOpenNotes: () -> Unit
+    onOpenNotes: () -> Unit,
+    applyStatusBarInset: Boolean = true
 ) {
     val lang = settings.language
     val lineText = AppConstants.LINE_SHORT_GU[state.activeLine()] ?: state.activeLine()
@@ -590,7 +619,10 @@ private fun AppTopHeader(
             .background(
                 brush = Brush.horizontalGradient(colors = RichRainbowColors)
             )
-            .windowInsetsPadding(WindowInsets.statusBars)
+            .then(
+                if (applyStatusBarInset) Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                else Modifier
+            )
             .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
         Row(
