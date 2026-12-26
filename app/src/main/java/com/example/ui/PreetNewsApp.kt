@@ -1,5 +1,12 @@
 package com.example.ui
 
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,11 +36,13 @@ import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.Apartment
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,7 +60,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AppConstants
+import com.example.ui.components.UpdateCheckDialog
 import com.example.ui.screens.BillingScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DirectoryScreen
@@ -73,10 +86,12 @@ import com.example.ui.screens.EntryScreen
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.NotesScreen
 import com.example.ui.screens.OwnerLinePickerDialog
+import com.example.ui.screens.PositiveMorningQuotes
 import com.example.ui.screens.RatesScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CrimsonRed
+import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.RoyalNavy
 import com.example.ui.theme.RoyalNavyDark
 import com.example.ui.theme.RoyalNavyLight
@@ -85,6 +100,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.ui.theme.RichRainbowColors
 import com.example.ui.theme.SlateBg
 import com.example.ui.theme.SlateText
@@ -114,6 +130,8 @@ fun PreetNewsApp(
     }
 
     val allowedTabs = state.allowedTabs()
+    val dailyQuote = remember { PositiveMorningQuotes.random() }
+    var showUpdateDialog by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 600.dp
@@ -123,12 +141,18 @@ fun PreetNewsApp(
             containerColor = SlateBg,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                AppTopHeader(
-                    state = state,
-                    onLogout = viewModel::logout,
-                    onOpenLineSwitcher = viewModel::openLineSwitcher,
-                    onOpenNotes = { viewModel.switchTab(AppTab.NOTES) }
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AppTopHeader(
+                        state = state,
+                        onLogout = viewModel::logout,
+                        onOpenLineSwitcher = viewModel::openLineSwitcher,
+                        onOpenNotes = { viewModel.switchTab(AppTab.NOTES) }
+                    )
+                    PositiveQuoteBanner(
+                        quote = dailyQuote,
+                        onOpenUpdate = { showUpdateDialog = true }
+                    )
+                }
             },
             bottomBar = {
                 if (!isWide) {
@@ -265,6 +289,14 @@ fun PreetNewsApp(
                 onSelectLine = viewModel::selectOwnerLine,
                 onVerifyLine = viewModel::verifyPendingOwnerLine,
                 onCancelPending = viewModel::cancelPendingOwnerLine
+            )
+        }
+
+        if (showUpdateDialog) {
+            UpdateCheckDialog(
+                onDismiss = { showUpdateDialog = false },
+                onSyncDataNow = viewModel::refreshNow,
+                onShowToast = viewModel::showToast
             )
         }
     }
@@ -430,6 +462,121 @@ private fun AppTopHeader(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PositiveQuoteBanner(
+    quote: String,
+    onOpenUpdate: () -> Unit
+) {
+    // Eye-catching glowing golden-yellow pulse so attention goes straight to this strip
+    val pulse = rememberInfiniteTransition(label = "quote_banner_glow")
+    val leftColor by pulse.animateColor(
+        initialValue = Color(0xFFFFEA00),
+        targetValue = Color(0xFFFFAB00),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "left_glow"
+    )
+    val rightColor by pulse.animateColor(
+        initialValue = Color(0xFFFFC400),
+        targetValue = Color(0xFFFFF100),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "right_glow"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("positive_quote_banner")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .background(CrimsonRed)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(leftColor, Color(0xFFFFF176), rightColor)
+                    )
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = CrimsonRed,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = quote,
+                    color = Color(0xFF090D16),
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                // Direct in-app Update button so users never have to browse GitHub manually
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(onClick = onOpenUpdate)
+                        .testTag("header_update_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        color = EmeraldGreen,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.5.dp, Color.White),
+                        shadowElevation = 3.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "એપ અપડેટ",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "અપડેટ",
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .background(CrimsonRed)
+        )
     }
 }
 

@@ -1,0 +1,333 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
+import com.example.data.AppUpdater
+import com.example.data.UpdateCheckResult
+import com.example.ui.theme.AmberGold
+import com.example.ui.theme.AmberSoft
+import com.example.ui.theme.CrimsonRed
+import com.example.ui.theme.EmeraldDark
+import com.example.ui.theme.EmeraldGreen
+import com.example.ui.theme.RoyalNavy
+import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.SlateMuted
+import com.example.ui.theme.SlateText
+import kotlinx.coroutines.launch
+
+@Composable
+fun UpdateCheckDialog(
+    onDismiss: () -> Unit,
+    onSyncDataNow: () -> Unit,
+    onShowToast: (String, Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var isChecking by remember { mutableStateOf(true) }
+    var result by remember { mutableStateOf<UpdateCheckResult?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var targetInput by remember { mutableStateOf(AppUpdater.getSavedTarget(context)) }
+
+    fun runCheck() {
+        isChecking = true
+        result = null
+        scope.launch {
+            result = AppUpdater.checkLatestUpdate(context)
+            isChecking = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runCheck()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = EmeraldDark,
+                    modifier = Modifier.size(24.dp)
+                )
+                Column {
+                    Text(
+                        text = "એપ અપડેટ",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp,
+                        color = RoyalNavy
+                    )
+                    Text(
+                        text = "હાલનું વર્ઝન: v${BuildConfig.VERSION_NAME}",
+                        fontSize = 11.sp,
+                        color = SlateMuted,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Status card
+                when {
+                    isChecking -> {
+                        Surface(
+                            color = Color(0xFFEFF6FF),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    color = RoyalNavy,
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = "નવું અપડેટ ચેક થઈ રહ્યું છે...",
+                                    fontWeight = FontWeight.Bold,
+                                    color = RoyalNavy,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+
+                    result is UpdateCheckResult.Found -> {
+                        val found = result as UpdateCheckResult.Found
+                        Surface(
+                            color = Color(0xFFECFDF5),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.5.dp, EmeraldGreen),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "✅ નવું અપડેટ ઉપલબ્ધ છે!",
+                                    color = EmeraldDark,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    text = buildString {
+                                        append("વર્ઝન: ${found.tagName}")
+                                        if (found.publishedDate.isNotBlank()) {
+                                            append(" · ${found.publishedDate}")
+                                        }
+                                    },
+                                    color = SlateText,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    text = "નીચે બટન દબાવો — GitHub ખોલ્યા વગર સીધી APK ડાઉનલોડ થઈ જશે.",
+                                    color = SlateMuted,
+                                    fontSize = 11.sp
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Button(
+                                    onClick = {
+                                        val ok = AppUpdater.openDownloadUrl(context, found.downloadUrl)
+                                        if (!ok) {
+                                            onShowToast("ડાઉનલોડ લિંક ખુલી શકી નથી", true)
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("download_apk_update_button")
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("APK ડાઉનલોડ કરો", fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
+                    }
+
+                    result is UpdateCheckResult.NotFound -> {
+                        val msg = (result as UpdateCheckResult.NotFound).message
+                        Surface(
+                            color = AmberSoft,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.5.dp, AmberGold),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = msg,
+                                color = Color(0xFF78350F),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+
+                    result is UpdateCheckResult.Error -> {
+                        val msg = (result as UpdateCheckResult.Error).message
+                        Surface(
+                            color = Color(0xFFFEF2F2),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, CrimsonRed),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = msg,
+                                color = CrimsonRed,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Quick actions: Re-check + Live Data Sync
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { runCheck() },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("ફરી ચેક", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = {
+                            onSyncDataNow()
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = RoyalNavy),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("ડેટા સિંક", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                HorizontalDivider(color = SlateBorder)
+
+                // Repo/URL settings toggle
+                TextButton(
+                    onClick = { showSettings = !showSettings },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (showSettings) "અપડેટ લિંક છુપાવો" else "અપડેટ લિંક / રિપોઝિટરી સેટ કરો",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = RoyalNavy
+                    )
+                }
+
+                if (showSettings) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = targetInput,
+                            onValueChange = { targetInput = it },
+                            label = { Text("GitHub (owner/repo) અથવા https:// APK લિંક", fontSize = 11.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = {
+                                if (AppUpdater.saveTarget(context, targetInput)) {
+                                    onShowToast("અપડેટ લિંક સેવ થઈ ગઈ ✅", false)
+                                    showSettings = false
+                                    runCheck()
+                                } else {
+                                    onShowToast("માન્ય owner/repo અથવા https:// લિંક નાખો", true)
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SlateText),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text("લિંક સેવ કરો અને ચેક કરો", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("બંધ કરો", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}

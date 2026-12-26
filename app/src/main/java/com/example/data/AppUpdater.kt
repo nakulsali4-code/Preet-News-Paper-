@@ -1,0 +1,162 @@
+package com.example.data
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+sealed class UpdateCheckResult {
+    data class Found(
+        val tagName: String,
+        val publishedDate: String,
+        val downloadUrl: String,
+        val fileName: String,
+        val releasePageUrl: String
+    ) : UpdateCheckResult()
+
+    data class NotFound(val message: String) : UpdateCheckResult()
+    data class Error(val message: String) : UpdateCheckResult()
+}
+
+object AppUpdater {
+    private const val PREFS_NAME = "preet_updater_prefs"
+    private const val KEY_REPO_OR_URL = "repo_or_apk_url"
+    const val DEFAULT_REPO = "nakulsali4-code/preet-newspaper-app"
+
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .build()
+    }
+
+    fun getSavedTarget(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_REPO_OR_URL, DEFAULT_REPO).orEmpty().ifBlank { DEFAULT_REPO }
+    }
+
+    fun saveTarget(context: Context, raw: String): Boolean {
+        val cleaned = raw.trim()
+        if (cleaned.isEmpty()) return false
+        val isValidDirectUrl = cleaned.startsWith("https://", ignoreCase = true)
+        val isValidRepoSlug = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(cleaned)
+        val normalized = if (cleaned.startsWith("https://github.com/", ignoreCase = true)) {
+            extractRepoSlug(cleaned) ?: cleaned
+        } else {
+            cleaned
+        }
+        if (!isValidDirectUrl && !isValidRepoSlug) return false
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_REPO_OR_URL, normalized)
+            .apply()
+        return true
+    }
+
+    private fun extractRepoSlug(url: String): String? {
+        val match = Regex("https://github\\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)").find(url)
+        return match?.groupValues?.getOrNull(1)?.removeSuffix(".git")
+    }
+
+    suspend fun checkLatestUpdate(context: Context): UpdateCheckResult = withContext(Dispatchers.IO) {
+        val target = getSavedTarget(context).trim()
+
+        // Direct APK link mode (e.g. Google Drive / direct HTTPS URL)
+        if (target.startsWith("https://", ignoreCase = true) && !target.contains("github.com/")) {
+            return@withContext UpdateCheckResult.Found(
+                tagName = "ડાયરેક્ટ લિંક",
+                publishedDate = "",
+                downloadUrl = target,
+                fileName = "PREET-NEWS-PAPER.apk",
+                releasePageUrl = target
+            )
+        }
+
+        val slug = if (target.startsWith("https://github.com/", ignoreCase = true)) {
+            extractRepoSlug(target)
+        } else {
+            target
+        }
+
+        if (slug.isNullOrBlank() || !Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(slug)) {
+            return@withContext UpdateCheckResult.NotFound(
+                "માન્ય GitHub રિપોઝિટરી (owner/repo) અથવા https:// APK લિંક સેટ કરો."
+            )
+        }
+
+        val apiUrl = "https://api.github.com/repos/$slug/releases/latest"
+        try {
+            val req = Request.Builder()
+                .url(apiUrl)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "PreetNewsPaperApp")
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    return@withContext UpdateCheckResult.NotFound(
+                        "\"$slug\" પર હજી કોઈ નવું રિલીઝ મળ્યું નથી.\nનવું GitHub રિપોઝિટરી બનાવ્યું હોય તો નીચે તેની લિંક સેટ કરો."
+                    )
+                }
+                if (!resp.isSuccessful) {
+                    return@withContext UpdateCheckResult.Error("સર્વર જવાબ: HTTP ${resp.code}")
+                }
+                val body = resp.body?.string().orEmpty()
+                val json = JSONObject(body)
+                val tag = json.optString("tag_name", "નવું વર્ઝન")
+                val publishedRaw = json.optString("published_at", "")
+                val publishedDate = publishedRaw.take(10)
+                val releasePageUrl = json.optString("html_url", "https://github.com/$slug/releases/latest")
+                val assets = json.optJSONArray("assets")
+
+                var apkUrl = ""
+                var apkName = "PREET-NEWS-PAPER.apk"
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val a = assets.optJSONObject(i) ?: continue
+                        val name = a.optString("name", "")
+                        val dl = a.optString("browser_download_url", "")
+                        if (name.endsWith(".apk", ignoreCase = true) && dl.startsWith("https://")) {
+                            apkUrl = dl
+                            apkName = name
+                            if (name.equals("PREET-NEWS-PAPER.apk", ignoreCase = true)) break
+                        }
+                    }
+                }
+
+                if (apkUrl.isBlank()) {
+                    apkUrl = releasePageUrl
+                }
+
+                UpdateCheckResult.Found(
+                    tagName = tag,
+                    publishedDate = publishedDate,
+                    downloadUrl = apkUrl,
+                    fileName = apkName,
+                    releasePageUrl = releasePageUrl
+                )
+            }
+        } catch (e: Exception) {
+            UpdateCheckResult.Error("ઇન્ટરનેટ / કનેક્શન ભૂલ: ${e.message ?: "કનેક્ટ ન થઈ શકાયું"}")
+        }
+    }
+
+    fun openDownloadUrl(context: Context, url: String): Boolean {
+        val safeUrl = url.trim()
+        if (!safeUrl.startsWith("https://", ignoreCase = true)) return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+}

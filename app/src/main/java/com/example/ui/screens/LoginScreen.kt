@@ -76,7 +76,7 @@ import com.example.ui.theme.RoyalNavy
 import com.example.ui.theme.SlateMuted
 import com.example.ui.theme.staffBgColor
 
-private val PositiveMorningQuotes = listOf(
+internal val PositiveMorningQuotes = listOf(
     "દરેક નવી સવાર નવી સફળતા અને ખુશીઓ લઈને આવે છે! 🌅",
     "મહેનત અને પ્રામાણિકતા ક્યારેય વ્યર્થ નથી જતી. ✨",
     "આજનો દિવસ તમારા માટે શ્રેષ્ઠ અને શુભ રહે! 🙏",
@@ -190,30 +190,43 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Positive motivational quote shown on every app open
+                // Eye-catching positive motivational quote shown on every app open
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = Color.White.copy(alpha = 0.18f),
-                    border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.75f)),
+                    color = Color.Transparent,
+                    border = BorderStroke(2.dp, CrimsonRed),
+                    shadowElevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color(0xFFFFD600),
+                                        Color(0xFFFFEA00),
+                                        Color(0xFFFFC400)
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = AmberGold,
-                            modifier = Modifier.size(16.dp)
+                            tint = CrimsonRed,
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = quote,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0F172A),
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center
                         )
                     }
