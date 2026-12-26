@@ -96,6 +96,7 @@ import com.example.data.UpdateCheckResult
 import com.example.data.UserSettings
 import com.example.data.isCreatorEmail
 import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.onGoogleIdPickerClicked
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutGoogle
 import com.example.ui.components.ApprovedEmailsDialog
@@ -150,6 +151,7 @@ fun PreetNewsApp(
     val firebaseAuth = remember { FirebaseAuth.getInstance() }
     var firebaseUser by remember { mutableStateOf(firebaseAuth.currentUser) }
     var autoSignInTried by remember { mutableStateOf(false) }
+    var interactiveSignInStarted by remember { mutableStateOf(false) }
     var approvalCheckTick by remember { mutableIntStateOf(0) }
     var gateState by remember {
         mutableStateOf<EmailGateState>(
@@ -167,15 +169,22 @@ fun PreetNewsApp(
 
     // Attempt silent Google Sign-In once on cold start when no session exists yet.
     LaunchedEffect(Unit) {
-        if (firebaseAuth.currentUser == null && !autoSignInTried) {
+        if (firebaseAuth.currentUser == null && !autoSignInTried && !interactiveSignInStarted) {
             autoSignInTried = true
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
                 scope = scope,
-                onAuthSuccess = { firebaseUser = firebaseAuth.currentUser },
+                onAuthSuccess = {
+                    val u = firebaseAuth.currentUser
+                    if (u != null) {
+                        firebaseUser = u
+                        gateState = EmailGateState.Checking
+                        approvalCheckTick++
+                    }
+                },
                 onUnauthenticated = {
-                    if (firebaseAuth.currentUser == null) {
+                    if (!interactiveSignInStarted && firebaseAuth.currentUser == null) {
                         gateState = EmailGateState.NeedsSignIn()
                     }
                 }
@@ -222,28 +231,60 @@ fun PreetNewsApp(
     // Firebase Auth persists the session permanently until app uninstall or account switch.
     val currentGate = gateState
     if (currentGate !is EmailGateState.Approved || firebaseUser == null) {
+        val handleAuthSuccess: () -> Unit = {
+            val u = firebaseAuth.currentUser
+            if (u != null) {
+                firebaseUser = u
+                gateState = EmailGateState.Checking
+                approvalCheckTick++
+            } else {
+                gateState = EmailGateState.NeedsSignIn(
+                    isBusy = false,
+                    errorMessage = "Google સેશન સેવ ન થયું. ફરી પ્રયાસ કરો."
+                )
+            }
+        }
+        val handleAuthCancelled: (String?) -> Unit = { detail ->
+            val msg = if (!detail.isNullOrBlank()) {
+                "Google લોગિન પૂર્ણ થયું નથી ($detail). ફરી પ્રયાસ કરો અથવા 'બીજી રીતથી લોગિન કરો' દબાવો."
+            } else {
+                "Google લોગિન પૂર્ણ થયું નથી. ફરી પ્રયાસ કરો અથવા 'બીજી રીતથી લોગિન કરો' દબાવો."
+            }
+            gateState = EmailGateState.NeedsSignIn(isBusy = false, errorMessage = msg)
+        }
         EmailGateScreen(
             gateState = currentGate,
             onGoogleSignIn = {
+                interactiveSignInStarted = true
                 gateState = EmailGateState.NeedsSignIn(isBusy = true)
                 onGoogleSignInClicked(
                     context = context,
                     credentialManager = credentialManager,
                     scope = scope,
-                    onAuthSuccess = {
-                        firebaseUser = firebaseAuth.currentUser
-                        approvalCheckTick++
-                    },
+                    onAuthSuccess = handleAuthSuccess,
                     onAuthError = { msg ->
                         gateState = EmailGateState.NeedsSignIn(isBusy = false, errorMessage = msg)
                     },
-                    onAuthCancelled = {
-                        gateState = EmailGateState.NeedsSignIn(isBusy = false)
-                    }
+                    onAuthCancelled = handleAuthCancelled
+                )
+            },
+            onGoogleIdPicker = {
+                interactiveSignInStarted = true
+                gateState = EmailGateState.NeedsSignIn(isBusy = true)
+                onGoogleIdPickerClicked(
+                    context = context,
+                    credentialManager = credentialManager,
+                    scope = scope,
+                    onAuthSuccess = handleAuthSuccess,
+                    onAuthError = { msg ->
+                        gateState = EmailGateState.NeedsSignIn(isBusy = false, errorMessage = msg)
+                    },
+                    onAuthCancelled = handleAuthCancelled
                 )
             },
             onRetryCheck = { approvalCheckTick++ },
             onSwitchAccount = {
+                interactiveSignInStarted = false
                 viewModel.logout()
                 signOutGoogle(credentialManager, scope) {
                     firebaseUser = null

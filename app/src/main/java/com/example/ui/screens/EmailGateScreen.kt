@@ -75,6 +75,7 @@ sealed interface EmailGateState {
 fun EmailGateScreen(
     gateState: EmailGateState,
     onGoogleSignIn: () -> Unit,
+    onGoogleIdPicker: () -> Unit = onGoogleSignIn,
     onRetryCheck: () -> Unit,
     onSwitchAccount: () -> Unit
 ) {
@@ -261,13 +262,22 @@ fun EmailGateScreen(
                                 }
 
                                 if (!gateState.errorMessage.isNullOrBlank()) {
-                                    Text(
-                                        text = gateState.errorMessage,
-                                        color = CrimsonRed,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center
-                                    )
+                                    Surface(
+                                        color = Color(0xFFFEF2F2),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.5f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = gateState.errorMessage,
+                                            color = CrimsonRed,
+                                            fontSize = 12.5.sp,
+                                            lineHeight = 17.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
                                 }
 
                                 Button(
@@ -304,6 +314,29 @@ fun EmailGateScreen(
                                             color = Color.White,
                                             fontSize = 15.5.sp,
                                             fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+
+                                if (!gateState.errorMessage.isNullOrBlank() && !gateState.isBusy) {
+                                    OutlinedButton(
+                                        onClick = onGoogleIdPicker,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("google_alt_sign_in_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SwitchAccount,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "બીજી રીતથી લોગિન કરો",
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 13.sp
                                         )
                                     }
                                 }
