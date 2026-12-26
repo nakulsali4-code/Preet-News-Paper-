@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -69,7 +70,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.AppConstants
-import com.example.ui.theme.AmberGold
+import com.example.data.BannerTheme
+import com.example.data.PersonalSettingsStore
+import com.example.ui.AppStrings
 import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.RichRainbowColors
 import com.example.ui.theme.RoyalNavy
@@ -94,28 +97,30 @@ fun LoginScreen(
     errorMessage: String,
     onLogin: (userId: String, password: String) -> Unit
 ) {
+    val context = LocalContext.current
     var selectedAccount by remember { mutableStateOf(AppConstants.STAFF_ACCOUNTS.first()) }
     var expanded by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
-    // Picks a fresh positive motivational quote every time LoginScreen opens
-    val quote = remember { PositiveMorningQuotes.random() }
-    val previewWallpaper = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_login_wallpaper_1798257972257)
-    } else null
+    // Each staff member sees their own personal wallpaper, language & quote
+    val personalSettings = remember(selectedAccount.id) {
+        PersonalSettingsStore.load(context, selectedAccount.id)
+    }
+    val lang = personalSettings.language
+    val quote = remember(lang, personalSettings.customQuote) {
+        personalSettings.customQuote.takeIf { it.isNotBlank() }
+            ?: AppStrings.quotes(lang).random()
+    }
     val previewIcon = if (LocalInspectionMode.current) {
         painterResource(R.drawable.ic_launcher_art_v2_1798257973446)
     } else null
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Full-screen morning sunrise wallpaper loaded asynchronously via Coil
-        AsyncImage(
-            model = R.drawable.img_login_wallpaper_1798257972257,
-            contentDescription = null,
-            placeholder = previewWallpaper,
-            error = previewWallpaper,
-            contentScale = ContentScale.Crop,
+        // Full-screen personal wallpaper loaded per staff member
+        WallpaperBackgroundLayer(
+            preset = personalSettings.wallpaperPreset,
+            customPath = personalSettings.customWallpaperPath,
             modifier = Modifier.fillMaxSize()
         )
         // Soft readability gradient scrim over wallpaper
@@ -181,54 +186,49 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "પ્રીત ન્યૂઝ પેપરમાં આપનું સ્વાગત છે",
+                    text = AppStrings.welcomeSubtitle(lang),
                     color = Color.White.copy(alpha = 0.96f),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                if (personalSettings.showPositiveOnLogin) {
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                // Eye-catching positive motivational quote shown on every app open
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(2.dp, CrimsonRed),
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color(0xFFFFD600),
-                                        Color(0xFFFFEA00),
-                                        Color(0xFFFFC400)
-                                    )
-                                )
-                            )
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                    // Eye-catching personal positive motivational quote shown on every app open
+                    val isLightBanner = personalSettings.bannerTheme == BannerTheme.ELECTRIC_YELLOW
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(2.dp, CrimsonRed),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = CrimsonRed,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = quote,
-                            color = Color(0xFF0F172A),
-                            fontSize = 13.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            textAlign = TextAlign.Center
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bannerBrush(personalSettings.bannerTheme))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = if (isLightBanner) CrimsonRed else Color(0xFFFFEA00),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = quote,
+                                color = if (isLightBanner) Color(0xFF0F172A) else Color.White,
+                                fontSize = 13.sp,
+                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
 
@@ -260,7 +260,7 @@ fun LoginScreen(
                                 value = selectedAccount.name,
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("સ્ટાફ પસંદ કરો") },
+                                label = { Text(AppStrings.selectStaffLabel(lang)) },
                                 leadingIcon = {
                                     Box(
                                         modifier = Modifier
@@ -339,7 +339,7 @@ fun LoginScreen(
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
-                            label = { Text("પાસવર્ડ") },
+                            label = { Text(AppStrings.passwordLabel(lang)) },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -389,7 +389,7 @@ fun LoginScreen(
                                 )
                             } else {
                                 Text(
-                                    text = "ખોલો",
+                                    text = AppStrings.openBtn(lang),
                                     color = Color.White,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold

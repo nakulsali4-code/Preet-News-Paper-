@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +60,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,14 +72,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AppConstants
+import com.example.data.BannerTheme
+import com.example.data.PersonalSettingsStore
+import com.example.data.UserSettings
 import com.example.ui.components.UpdateCheckDialog
 import com.example.ui.screens.BillingScreen
 import com.example.ui.screens.DashboardScreen
@@ -86,9 +94,11 @@ import com.example.ui.screens.EntryScreen
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.NotesScreen
 import com.example.ui.screens.OwnerLinePickerDialog
-import com.example.ui.screens.PositiveMorningQuotes
 import com.example.ui.screens.RatesScreen
 import com.example.ui.screens.ReportsScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.WallpaperBackgroundLayer
+import com.example.ui.screens.bannerBrush
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.EmeraldGreen
@@ -129,175 +139,249 @@ fun PreetNewsApp(
         return
     }
 
+    val context = LocalContext.current
+    val currentUser = state.currentUser ?: return
     val allowedTabs = state.allowedTabs()
-    val dailyQuote = remember { PositiveMorningQuotes.random() }
+
+    // Strictly personal per-staff settings stored locally on this device
+    var userSettings by remember(currentUser.id) {
+        mutableStateOf(PersonalSettingsStore.load(context, currentUser.id))
+    }
+    var showSettings by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 600.dp
+    val lang = userSettings.language
+    val dailyQuote = remember(lang, userSettings.customQuote) {
+        userSettings.customQuote.takeIf { it.isNotBlank() }
+            ?: AppStrings.quotes(lang).random()
+    }
 
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = SlateBg,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    AppTopHeader(
-                        state = state,
-                        onLogout = viewModel::logout,
-                        onOpenLineSwitcher = viewModel::openLineSwitcher,
-                        onOpenNotes = { viewModel.switchTab(AppTab.NOTES) }
-                    )
-                    PositiveQuoteBanner(
-                        quote = dailyQuote,
-                        onOpenUpdate = { showUpdateDialog = true }
-                    )
-                }
-            },
-            bottomBar = {
-                if (!isWide) {
-                    NavigationBar(
-                        containerColor = Color.White,
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
-                        allowedTabs.forEach { tab ->
-                            val selected = state.currentTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.switchTab(tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector = tabIcon(tab, selected),
-                                        contentDescription = tab.label,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                        maxLines = 1
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = RoyalNavy,
-                                    selectedTextColor = RoyalNavy,
-                                    indicatorColor = Color(0xFFDBEAFE)
-                                ),
-                                modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
+    val baseDensity = LocalDensity.current
+    val scaledDensity = remember(baseDensity, userSettings.fontScale) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * userSettings.fontScale.factor
+        )
+    }
+
+    CompositionLocalProvider(
+        LocalAppSettings provides userSettings,
+        LocalDensity provides scaledDensity
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWide = maxWidth >= 600.dp
+
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = SlateBg,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        AppTopHeader(
+                            state = state,
+                            settings = userSettings,
+                            onLogout = viewModel::logout,
+                            onOpenSettings = { showSettings = !showSettings },
+                            onOpenLineSwitcher = {
+                                showSettings = false
+                                viewModel.openLineSwitcher()
+                            },
+                            onOpenNotes = {
+                                showSettings = false
+                                viewModel.switchTab(AppTab.NOTES)
+                            }
+                        )
+                        if (userSettings.showQuoteBanner) {
+                            PositiveQuoteBanner(
+                                quote = dailyQuote,
+                                settings = userSettings,
+                                onOpenUpdate = { showUpdateDialog = true }
                             )
+                        }
+                    }
+                },
+                bottomBar = {
+                    if (!isWide) {
+                        NavigationBar(
+                            containerColor = Color.White,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            allowedTabs.forEach { tab ->
+                                val selected = !showSettings && state.currentTab == tab
+                                val tabText = AppStrings.tabLabel(tab, lang)
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = {
+                                        showSettings = false
+                                        viewModel.switchTab(tab)
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = tabIcon(tab, selected),
+                                            contentDescription = tabText,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tabText,
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = RoyalNavy,
+                                        selectedTextColor = RoyalNavy,
+                                        indicatorColor = Color(0xFFDBEAFE)
+                                    ),
+                                    modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (isWide) {
+                        NavigationRail(
+                            containerColor = Color.White,
+                            modifier = Modifier.fillMaxHeight()
+                        ) {
+                            allowedTabs.forEach { tab ->
+                                val selected = !showSettings && state.currentTab == tab
+                                val tabText = AppStrings.tabLabel(tab, lang)
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = {
+                                        showSettings = false
+                                        viewModel.switchTab(tab)
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = tabIcon(tab, selected),
+                                            contentDescription = tabText
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tabText,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        // Optional personal subtle wallpaper inside app screens
+                        if (userSettings.applyWallpaperInApp) {
+                            WallpaperBackgroundLayer(
+                                preset = userSettings.wallpaperPreset,
+                                customPath = userSettings.customWallpaperPath,
+                                alpha = 0.24f,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        if (showSettings) {
+                            SettingsScreen(
+                                user = currentUser,
+                                settings = userSettings,
+                                onSettingsChanged = { updated ->
+                                    userSettings = updated
+                                    PersonalSettingsStore.save(context, currentUser.id, updated)
+                                },
+                                onResetSettings = {
+                                    userSettings = PersonalSettingsStore.reset(context, currentUser.id)
+                                },
+                                onOpenUpdate = { showUpdateDialog = true },
+                                onSyncNow = viewModel::refreshNow,
+                                onLogout = viewModel::logout,
+                                onBack = { showSettings = false },
+                                onShowToast = viewModel::showToast
+                            )
+                        } else {
+                            when (state.currentTab) {
+                                AppTab.DASHBOARD -> DashboardScreen(
+                                    state = state,
+                                    onRefresh = viewModel::refreshNow,
+                                    onEditEntry = viewModel::startEditingEntry,
+                                    onDeleteEntry = viewModel::deleteEntry
+                                )
+
+                                AppTab.ENTRY -> EntryScreen(
+                                    state = state,
+                                    onAddSociety = viewModel::addSociety,
+                                    onAddBuilding = viewModel::addBuildingOrShop,
+                                    onAddWings = viewModel::addWingsToBuilding,
+                                    onSaveEntries = viewModel::savePaperEntries,
+                                    onStartEdit = viewModel::startEditingEntry,
+                                    onClearEdit = viewModel::clearEditingEntry,
+                                    onDeleteEntry = viewModel::deleteEntry,
+                                    onDeleteHouse = viewModel::deleteHouse,
+                                    onGeneratePhoto = viewModel::generateLinePhoto,
+                                    onClearPhoto = viewModel::clearGeneratedPhoto,
+                                    onShowToast = viewModel::showToast
+                                )
+
+                                AppTab.DIRECTORY -> DirectoryScreen(
+                                    state = state,
+                                    onSaveWings = viewModel::saveWingsForBuilding,
+                                    onDeleteBuilding = viewModel::deleteBuilding,
+                                    onDeleteSociety = viewModel::deleteSociety
+                                )
+
+                                AppTab.BILLING -> BillingScreen(
+                                    state = state,
+                                    onGenerateBills = viewModel::generateMonthlyBills,
+                                    onSavePayments = viewModel::savePaymentsBatch
+                                )
+
+                                AppTab.RATES -> RatesScreen(
+                                    state = state,
+                                    onSaveRates = viewModel::saveRates
+                                )
+
+                                AppTab.REPORTS -> ReportsScreen(state = state)
+
+                                AppTab.NOTES -> NotesScreen(
+                                    state = state,
+                                    onBack = { viewModel.switchTab(AppTab.DASHBOARD) },
+                                    onSaveNotes = viewModel::saveOwnerNotes,
+                                    onAddReminder = viewModel::addReminder,
+                                    onDeleteReminder = viewModel::deleteReminder
+                                )
+                            }
                         }
                     }
                 }
             }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (isWide) {
-                    NavigationRail(
-                        containerColor = Color.White,
-                        modifier = Modifier.fillMaxHeight()
-                    ) {
-                        allowedTabs.forEach { tab ->
-                            val selected = state.currentTab == tab
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { viewModel.switchTab(tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector = tabIcon(tab, selected),
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
 
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    when (state.currentTab) {
-                        AppTab.DASHBOARD -> DashboardScreen(
-                            state = state,
-                            onRefresh = viewModel::refreshNow,
-                            onEditEntry = viewModel::startEditingEntry,
-                            onDeleteEntry = viewModel::deleteEntry
-                        )
-
-                        AppTab.ENTRY -> EntryScreen(
-                            state = state,
-                            onAddSociety = viewModel::addSociety,
-                            onAddBuilding = viewModel::addBuildingOrShop,
-                            onAddWings = viewModel::addWingsToBuilding,
-                            onSaveEntries = viewModel::savePaperEntries,
-                            onStartEdit = viewModel::startEditingEntry,
-                            onClearEdit = viewModel::clearEditingEntry,
-                            onDeleteEntry = viewModel::deleteEntry,
-                            onDeleteHouse = viewModel::deleteHouse,
-                            onGeneratePhoto = viewModel::generateLinePhoto,
-                            onClearPhoto = viewModel::clearGeneratedPhoto,
-                            onShowToast = viewModel::showToast
-                        )
-
-                        AppTab.DIRECTORY -> DirectoryScreen(
-                            state = state,
-                            onSaveWings = viewModel::saveWingsForBuilding,
-                            onDeleteBuilding = viewModel::deleteBuilding,
-                            onDeleteSociety = viewModel::deleteSociety
-                        )
-
-                        AppTab.BILLING -> BillingScreen(
-                            state = state,
-                            onGenerateBills = viewModel::generateMonthlyBills,
-                            onSavePayments = viewModel::savePaymentsBatch
-                        )
-
-                        AppTab.RATES -> RatesScreen(
-                            state = state,
-                            onSaveRates = viewModel::saveRates
-                        )
-
-                        AppTab.REPORTS -> ReportsScreen(state = state)
-
-                        AppTab.NOTES -> NotesScreen(
-                            state = state,
-                            onBack = { viewModel.switchTab(AppTab.DASHBOARD) },
-                            onSaveNotes = viewModel::saveOwnerNotes,
-                            onAddReminder = viewModel::addReminder,
-                            onDeleteReminder = viewModel::deleteReminder
-                        )
-                    }
-                }
+            if (state.showLinePicker) {
+                OwnerLinePickerDialog(
+                    pendingLine = state.pendingOwnerLine,
+                    isVerifying = state.isVerifyingLinePassword,
+                    errorMessage = state.linePasswordError,
+                    onSelectLine = viewModel::selectOwnerLine,
+                    onVerifyLine = viewModel::verifyPendingOwnerLine,
+                    onCancelPending = viewModel::cancelPendingOwnerLine
+                )
             }
-        }
 
-        if (state.showLinePicker) {
-            OwnerLinePickerDialog(
-                pendingLine = state.pendingOwnerLine,
-                isVerifying = state.isVerifyingLinePassword,
-                errorMessage = state.linePasswordError,
-                onSelectLine = viewModel::selectOwnerLine,
-                onVerifyLine = viewModel::verifyPendingOwnerLine,
-                onCancelPending = viewModel::cancelPendingOwnerLine
-            )
-        }
-
-        if (showUpdateDialog) {
-            UpdateCheckDialog(
-                onDismiss = { showUpdateDialog = false },
-                onSyncDataNow = viewModel::refreshNow,
-                onShowToast = viewModel::showToast
-            )
+            if (showUpdateDialog) {
+                UpdateCheckDialog(
+                    onDismiss = { showUpdateDialog = false },
+                    onSyncDataNow = viewModel::refreshNow,
+                    onShowToast = viewModel::showToast
+                )
+            }
         }
     }
 }
@@ -305,10 +389,13 @@ fun PreetNewsApp(
 @Composable
 private fun AppTopHeader(
     state: AppUiState,
+    settings: UserSettings,
     onLogout: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenLineSwitcher: () -> Unit,
     onOpenNotes: () -> Unit
 ) {
+    val lang = settings.language
     val lineText = AppConstants.LINE_SHORT_GU[state.activeLine()] ?: state.activeLine()
     Box(
         modifier = Modifier
@@ -317,7 +404,7 @@ private fun AppTopHeader(
                 brush = Brush.horizontalGradient(colors = RichRainbowColors)
             )
             .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -332,8 +419,8 @@ private fun AppTopHeader(
                     painter = painterResource(R.drawable.ic_launcher_art_v2_1798257973446),
                     contentDescription = stringResource(R.string.cd_app_logo),
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(7.dp))
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -341,8 +428,10 @@ private fun AppTopHeader(
                         Text(
                             text = "PREET NEWS PAPER",
                             color = Color.White,
-                            fontSize = 13.sp,
-                            lineHeight = 15.sp,
+                            fontSize = 12.sp,
+                            lineHeight = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             fontWeight = FontWeight.ExtraBold,
                             style = TextStyle(
                                 shadow = Shadow(
@@ -353,11 +442,11 @@ private fun AppTopHeader(
                             )
                         )
                         if (state.isSyncing) {
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             CircularProgressIndicator(
                                 color = AmberGold,
                                 strokeWidth = 2.dp,
-                                modifier = Modifier.size(11.dp)
+                                modifier = Modifier.size(10.dp)
                             )
                         }
                     }
@@ -370,11 +459,12 @@ private fun AppTopHeader(
                             shape = RoundedCornerShape(5.dp)
                         ) {
                             Text(
-                                text = state.currentTab.label,
+                                text = AppStrings.tabLabel(state.currentTab, lang),
                                 color = RoyalNavy,
                                 fontSize = 9.sp,
                                 lineHeight = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
@@ -388,6 +478,7 @@ private fun AppTopHeader(
                                 fontSize = 9.sp,
                                 lineHeight = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
@@ -407,15 +498,15 @@ private fun AppTopHeader(
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = Color.White.copy(alpha = 0.92f),
                             shape = RoundedCornerShape(7.dp)
                         ) {
                             Text(
-                                text = "લાઇન",
+                                text = AppStrings.lineBtn(lang),
                                 color = RoyalNavy,
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -430,13 +521,36 @@ private fun AppTopHeader(
                             shape = RoundedCornerShape(7.dp)
                         ) {
                             Text(
-                                text = "નોંધ",
+                                text = AppStrings.notesBtn(lang),
                                 color = SlateText,
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp)
                             )
                         }
+                    }
+                }
+                // Personal Settings button available to every staff member
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(onClick = onOpenSettings)
+                        .testTag("header_settings_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        color = Color(0xFF0F172A).copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = AppStrings.settingsTitle(lang),
+                            tint = Color.White,
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp, vertical = 5.dp)
+                                .size(16.dp)
+                        )
                     }
                 }
                 Box(
@@ -452,11 +566,11 @@ private fun AppTopHeader(
                         shadowElevation = 2.dp
                     ) {
                         Text(
-                            text = "બહાર",
+                            text = AppStrings.logoutBtn(lang),
                             color = Color.White,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
                         )
                     }
                 }
@@ -468,28 +582,37 @@ private fun AppTopHeader(
 @Composable
 private fun PositiveQuoteBanner(
     quote: String,
+    settings: UserSettings,
     onOpenUpdate: () -> Unit
 ) {
-    // Eye-catching glowing golden-yellow pulse so attention goes straight to this strip
-    val pulse = rememberInfiniteTransition(label = "quote_banner_glow")
-    val leftColor by pulse.animateColor(
-        initialValue = Color(0xFFFFEA00),
-        targetValue = Color(0xFFFFAB00),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "left_glow"
-    )
-    val rightColor by pulse.animateColor(
-        initialValue = Color(0xFFFFC400),
-        targetValue = Color(0xFFFFF100),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "right_glow"
-    )
+    val isYellow = settings.bannerTheme == BannerTheme.ELECTRIC_YELLOW
+    val bgBrush = if (isYellow) {
+        val pulse = rememberInfiniteTransition(label = "quote_banner_glow")
+        val leftColor by pulse.animateColor(
+            initialValue = Color(0xFFFFEA00),
+            targetValue = Color(0xFFFFAB00),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "left_glow"
+        )
+        val rightColor by pulse.animateColor(
+            initialValue = Color(0xFFFFC400),
+            targetValue = Color(0xFFFFF100),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "right_glow"
+        )
+        Brush.horizontalGradient(listOf(leftColor, Color(0xFFFFF176), rightColor))
+    } else {
+        bannerBrush(settings.bannerTheme)
+    }
+
+    val textColor = if (isYellow) Color(0xFF090D16) else Color.White
+    val starTint = if (isYellow) CrimsonRed else Color(0xFFFFEA00)
 
     Column(
         modifier = Modifier
@@ -505,11 +628,7 @@ private fun PositiveQuoteBanner(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(leftColor, Color(0xFFFFF176), rightColor)
-                    )
-                )
+                .background(brush = bgBrush)
         ) {
             Row(
                 modifier = Modifier
@@ -521,12 +640,12 @@ private fun PositiveQuoteBanner(
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = null,
-                    tint = CrimsonRed,
+                    tint = starTint,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = quote,
-                    color = Color(0xFF090D16),
+                    color = textColor,
                     fontSize = 13.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -555,12 +674,12 @@ private fun PositiveQuoteBanner(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = "એપ અપડેટ",
+                                contentDescription = AppStrings.updateBtn(settings.language),
                                 tint = Color.White,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "અપડેટ",
+                                text = AppStrings.updateBtn(settings.language),
                                 color = Color.White,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.ExtraBold,

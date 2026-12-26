@@ -1,0 +1,718 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.BuildConfig
+import com.example.R
+import com.example.data.AppLanguage
+import com.example.data.BannerTheme
+import com.example.data.FontScaleOption
+import com.example.data.PersonalSettingsStore
+import com.example.data.UserAccount
+import com.example.data.UserSettings
+import com.example.data.WallpaperPreset
+import com.example.ui.AppStrings
+import com.example.ui.theme.AmberGold
+import com.example.ui.theme.CrimsonRed
+import com.example.ui.theme.EmeraldDark
+import com.example.ui.theme.EmeraldGreen
+import com.example.ui.theme.RichRainbowColors
+import com.example.ui.theme.RoyalNavy
+import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.SlateMuted
+import com.example.ui.theme.SlateText
+import com.example.ui.theme.staffBgColor
+import kotlinx.coroutines.launch
+import java.io.File
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    user: UserAccount,
+    settings: UserSettings,
+    onSettingsChanged: (UserSettings) -> Unit,
+    onResetSettings: () -> Unit,
+    onOpenUpdate: () -> Unit,
+    onSyncNow: () -> Unit,
+    onLogout: () -> Unit,
+    onBack: () -> Unit,
+    onShowToast: (String, Boolean) -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lang = settings.language
+
+    var customQuoteDraft by remember(settings.customQuote) { mutableStateOf(settings.customQuote) }
+
+    // Zero-permission Android Photo Picker for custom personal wallpaper
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val savedPath = PersonalSettingsStore.importCustomWallpaper(context, user.id, uri)
+                if (savedPath != null) {
+                    onSettingsChanged(
+                        settings.copy(
+                            wallpaperPreset = WallpaperPreset.CUSTOM,
+                            customWallpaperPath = savedPath
+                        )
+                    )
+                    onShowToast(AppStrings.savedToast(lang), false)
+                } else {
+                    onShowToast("ફોટો સેવ ન થઈ શક્યો", true)
+                }
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_screen"),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Header Bar with Back button & personal staff identity badge
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.5.dp, staffBgColor(user.id))
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = null,
+                                tint = RoyalNavy,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = AppStrings.settingsTitle(lang),
+                                color = RoyalNavy,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 17.sp
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onBack,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(AppStrings.back(lang), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            color = staffBgColor(user.id),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            Text(
+                                text = "👤 ${user.name}",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            color = SlateMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = AppStrings.settingsOnlyMineNote(lang),
+                        color = EmeraldDark,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        // 1. Language Card (ગુજરાતી / English / हिन्दी)
+        item {
+            SettingsCard(
+                icon = Icons.Rounded.Language,
+                title = AppStrings.languageHeading(lang),
+                accent = RoyalNavy
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppLanguage.entries.forEach { option ->
+                        val selected = settings.language == option
+                        Button(
+                            onClick = {
+                                onSettingsChanged(settings.copy(language = option))
+                                onShowToast(AppStrings.savedToast(option), false)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selected) RoyalNavy else Color(0xFFF1F5F9),
+                                contentColor = if (selected) Color.White else SlateText
+                            ),
+                            border = if (selected) BorderStroke(2.dp, AmberGold) else BorderStroke(1.dp, SlateBorder),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("lang_btn_${option.code.lowercase()}")
+                        ) {
+                            Text(
+                                text = option.nativeName,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Wallpaper Card (Built-in presets + Zero-permission Gallery Photo Picker)
+        item {
+            SettingsCard(
+                icon = Icons.Rounded.Wallpaper,
+                title = AppStrings.wallpaperHeading(lang),
+                accent = Color(0xFF7C3AED)
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    WallpaperPreset.entries.forEach { preset ->
+                        if (preset == WallpaperPreset.CUSTOM && settings.customWallpaperPath.isBlank()) return@forEach
+                        val selected = settings.wallpaperPreset == preset
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .width(88.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onSettingsChanged(settings.copy(wallpaperPreset = preset))
+                                    onShowToast(AppStrings.savedToast(lang), false)
+                                }
+                                .padding(2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 84.dp, height = 54.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(
+                                        width = if (selected) 3.dp else 1.dp,
+                                        color = if (selected) EmeraldGreen else SlateBorder,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                            ) {
+                                WallpaperPreviewFill(preset, settings.customWallpaperPath)
+                                if (selected) {
+                                    Surface(
+                                        color = EmeraldGreen,
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .size(18.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.padding(2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = preset.label(lang),
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (selected) RoyalNavy else SlateText,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("pick_wallpaper_button")
+                ) {
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(AppStrings.pickGalleryPhoto(lang), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = AppStrings.applyInAppLabel(lang),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SlateText,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = settings.applyWallpaperInApp,
+                        onCheckedChange = {
+                            onSettingsChanged(settings.copy(applyWallpaperInApp = it))
+                        }
+                    )
+                }
+            }
+        }
+
+        // 3. Positive Quote & Banner Color Theme
+        item {
+            SettingsCard(
+                icon = Icons.Rounded.AutoAwesome,
+                title = AppStrings.quoteHeading(lang),
+                accent = Color(0xFFD97706)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = AppStrings.showBannerLabel(lang),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SlateText,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = settings.showQuoteBanner,
+                        onCheckedChange = { onSettingsChanged(settings.copy(showQuoteBanner = it)) }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = AppStrings.showLoginQuoteLabel(lang),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SlateText,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = settings.showPositiveOnLogin,
+                        onCheckedChange = { onSettingsChanged(settings.copy(showPositiveOnLogin = it)) }
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    BannerTheme.entries.forEach { theme ->
+                        val selected = settings.bannerTheme == theme
+                        Surface(
+                            color = Color.Transparent,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                if (selected) 3.dp else 1.dp,
+                                if (selected) CrimsonRed else SlateBorder
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable {
+                                    onSettingsChanged(settings.copy(bannerTheme = theme))
+                                }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .background(bannerBrush(theme))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = theme.label(lang),
+                                    color = if (theme == BannerTheme.ELECTRIC_YELLOW) Color(0xFF090D16) else Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = customQuoteDraft,
+                    onValueChange = { customQuoteDraft = it },
+                    label = { Text(AppStrings.customQuoteLabel(lang), fontSize = 11.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        onSettingsChanged(settings.copy(customQuote = customQuoteDraft.trim()))
+                        onShowToast(AppStrings.savedToast(lang), false)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SlateText),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(AppStrings.saveQuoteBtn(lang), fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+
+        // 4. Text / Font Size Card
+        item {
+            SettingsCard(
+                icon = Icons.Rounded.FormatSize,
+                title = AppStrings.fontSizeHeading(lang),
+                accent = EmeraldDark
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FontScaleOption.entries.forEach { opt ->
+                        val selected = settings.fontScale == opt
+                        Button(
+                            onClick = {
+                                onSettingsChanged(settings.copy(fontScale = opt))
+                                onShowToast(AppStrings.savedToast(lang), false)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selected) EmeraldGreen else Color(0xFFF1F5F9),
+                                contentColor = if (selected) Color.White else SlateText
+                            ),
+                            border = if (selected) BorderStroke(2.dp, RoyalNavy) else BorderStroke(1.dp, SlateBorder),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text(opt.label(lang), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. App Actions (Update, Sync, Reset Personal Settings, Logout)
+        item {
+            SettingsCard(
+                icon = Icons.Rounded.SystemUpdate,
+                title = AppStrings.appActionsHeading(lang),
+                accent = RoyalNavy
+            ) {
+                Button(
+                    onClick = onOpenUpdate,
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(AppStrings.checkUpdateBtn(lang), fontWeight = FontWeight.ExtraBold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        onSyncNow()
+                        onShowToast("ડેટા સિંક શરૂ થયો...", false)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(AppStrings.syncDataBtn(lang), fontWeight = FontWeight.Bold)
+                }
+                HorizontalDivider(color = SlateBorder)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onResetSettings()
+                            customQuoteDraft = ""
+                            onShowToast(AppStrings.savedToast(AppLanguage.GU), false)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(AppStrings.resetSettingsBtn(lang), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Button(
+                        onClick = onLogout,
+                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonRed),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(0.7f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(AppStrings.logoutBtn(lang), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    accent: Color,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.2.dp, SlateBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = accent.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Text(
+                    text = title,
+                    color = accent,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp
+                )
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+fun WallpaperBackgroundLayer(
+    preset: WallpaperPreset,
+    customPath: String,
+    alpha: Float = 1f,
+    modifier: Modifier = Modifier
+) {
+    when {
+        preset == WallpaperPreset.CUSTOM && customPath.isNotBlank() && File(customPath).exists() -> {
+            AsyncImage(
+                model = File(customPath),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = alpha,
+                modifier = modifier
+            )
+        }
+        preset == WallpaperPreset.SUNRISE -> {
+            AsyncImage(
+                model = R.drawable.img_login_wallpaper_1798257972257,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = alpha,
+                modifier = modifier
+            )
+        }
+        else -> {
+            Box(
+                modifier = modifier.background(wallpaperBrush(preset, alpha))
+            )
+        }
+    }
+}
+
+@Composable
+private fun WallpaperPreviewFill(preset: WallpaperPreset, customPath: String) {
+    WallpaperBackgroundLayer(
+        preset = preset,
+        customPath = customPath,
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
+fun wallpaperBrush(preset: WallpaperPreset, alpha: Float = 1f): Brush = when (preset) {
+    WallpaperPreset.ROYAL_BLUE -> Brush.verticalGradient(
+        listOf(
+            Color(0xFF0F172A).copy(alpha = alpha),
+            Color(0xFF1D4ED8).copy(alpha = alpha),
+            Color(0xFF38BDF8).copy(alpha = alpha)
+        )
+    )
+    WallpaperPreset.SUNSET_GOLD -> Brush.verticalGradient(
+        listOf(
+            Color(0xFF7C2D12).copy(alpha = alpha),
+            Color(0xFFEA580C).copy(alpha = alpha),
+            Color(0xFFFACC15).copy(alpha = alpha)
+        )
+    )
+    WallpaperPreset.EMERALD_MINT -> Brush.verticalGradient(
+        listOf(
+            Color(0xFF064E3B).copy(alpha = alpha),
+            Color(0xFF059669).copy(alpha = alpha),
+            Color(0xFF6EE7B7).copy(alpha = alpha)
+        )
+    )
+    WallpaperPreset.DARK_SLATE -> Brush.verticalGradient(
+        listOf(
+            Color(0xFF020617).copy(alpha = alpha),
+            Color(0xFF1E293B).copy(alpha = alpha),
+            Color(0xFF334155).copy(alpha = alpha)
+        )
+    )
+    else -> Brush.verticalGradient(
+        listOf(
+            Color(0xFF1E3A8A).copy(alpha = alpha),
+            Color(0xFF3B82F6).copy(alpha = alpha)
+        )
+    )
+}
+
+fun bannerBrush(theme: BannerTheme): Brush = when (theme) {
+    BannerTheme.ELECTRIC_YELLOW -> Brush.horizontalGradient(
+        listOf(Color(0xFFFFEA00), Color(0xFFFFF176), Color(0xFFFFC400))
+    )
+    BannerTheme.RAINBOW -> Brush.horizontalGradient(RichRainbowColors)
+    BannerTheme.EMERALD -> Brush.horizontalGradient(
+        listOf(Color(0xFF047857), Color(0xFF10B981), Color(0xFF059669))
+    )
+    BannerTheme.ROYAL_NAVY -> Brush.horizontalGradient(
+        listOf(Color(0xFF0F172A), Color(0xFF1D4ED8), Color(0xFF2563EB))
+    )
+    BannerTheme.SUNSET -> Brush.horizontalGradient(
+        listOf(Color(0xFFC2410C), Color(0xFFF97316), Color(0xFFEAB308))
+    )
+}
