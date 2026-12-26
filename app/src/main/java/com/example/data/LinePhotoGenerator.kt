@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Environment
@@ -37,11 +38,25 @@ object LinePhotoGenerator {
         Color.parseColor("#0F766E")
     )
 
-    private sealed class RowItem {
-        data class BuildingTitle(val text: String) : RowItem()
-        data class WingBand(val text: String, val color: Int) : RowItem()
-        data class TotalRow(val label: String, val counts: List<Int>) : RowItem()
-        data class HouseRow(val house: String, val papers: List<String>) : RowItem()
+    private sealed class PhotoBlock(val height: Float) {
+        data class BuildingBox(val name: String) : PhotoBlock(66f)
+        data class WingBand(val text: String, val color: Int) : PhotoBlock(46f)
+        object HouseTableHeader : PhotoBlock(42f)
+        data class HouseRow(val house: String, val papers: List<String>, val zebra: Boolean) : PhotoBlock(46f)
+        data class TotalTable(val title: String, val items: List<Pair<String, Int>>, val grandStyle: Boolean) :
+            PhotoBlock(if (grandStyle) 118f else 98f)
+        data class Gap(val size: Float) : PhotoBlock(size)
+    }
+
+    /**
+     * Returns ONLY paper categories that currently have at least 1 active copy (> 0).
+     * Papers with 0 active copies are strictly excluded from the photo.
+     */
+    private fun activeCategoryCounts(list: List<ActiveHousePapers>): List<Pair<String, Int>> {
+        return AppConstants.PAPER_CATEGORIES.mapNotNull { cat ->
+            val count = list.count { cat in it.papers }
+            if (count > 0) cat to count else null
+        }
     }
 
     fun generateBitmap(
@@ -54,18 +69,8 @@ object LinePhotoGenerator {
             it.lineName == lineName && (targetBuildingId == null || it.buildingId == targetBuildingId)
         }
         val activeAll = BusinessLogic.computeActiveHouseMap(entries)
-        val building = targetBuildingId?.let { id -> db.buildings.firstOrNull { it.buildingId == id } }
-        val title = if (targetBuildingId == null) lineName else (building?.buildingName ?: "")
 
-        fun countsFor(list: List<ActiveHousePapers>): List<Int> {
-            return AppConstants.PAPER_CATEGORIES.map { cat -> list.count { cat in it.papers } }
-        }
-
-        val rows = mutableListOf<RowItem>()
-        if (targetBuildingId == null) {
-            rows.add(RowItem.TotalRow("કુલ ચાલુ પેપર:", countsFor(activeAll)))
-        }
-
+        val blocks = mutableListOf<PhotoBlock>()
         val bldgIds = activeAll.map { it.buildingId }.distinct().sortedBy { bid ->
             (db.buildings.firstOrNull { it.buildingId == bid }?.buildingName
                 ?: activeAll.firstOrNull { it.buildingId == bid }?.buildingName.orEmpty()).lowercase()
@@ -76,136 +81,259 @@ object LinePhotoGenerator {
             val pl = db.buildings.firstOrNull { it.buildingId == bid }
             val nm = pl?.buildingName ?: hs.firstOrNull()?.buildingName.orEmpty()
             val prefix = when (pl?.type) {
-                "society" -> "[S] "
-                "shop" -> "[SH] "
-                else -> ""
+                "society" -> "સોસાયટી: "
+                "shop" -> "દુકાન: "
+                else -> "બિલ્ડિંગ: "
             }
-            rows.add(RowItem.BuildingTitle("$prefix$nm"))
+            // Building / Society name box directly below PREET NEWS PAPER header
+            blocks.add(PhotoBlock.BuildingBox("$prefix$nm"))
 
             val wings = hs.map { BusinessLogic.wingOfHouse(it.houseNumber) }.distinct().sorted()
-            if (wings.size > 1 || wings.firstOrNull()?.isNotEmpty() == true) {
-                rows.add(RowItem.TotalRow("બધી વિંગ કુલ:", countsFor(hs)))
-            }
+            val hasMultipleWings = wings.size > 1 || wings.firstOrNull()?.isNotEmpty() == true
+
             wings.forEachIndexed { wi, w ->
                 val wh = hs.filter { BusinessLogic.wingOfHouse(it.houseNumber) == w }
-                if (wings.size > 1 || w.isNotEmpty()) {
-                    rows.add(
-                        RowItem.WingBand(
+                if (hasMultipleWings) {
+                    blocks.add(
+                        PhotoBlock.WingBand(
                             text = if (w.isNotEmpty()) "WING $w" else "વિંગ વગર",
                             color = wingPalette[wi % wingPalette.size]
                         )
                     )
                 }
-                wh.forEach { h ->
-                    rows.add(RowItem.HouseRow(h.houseNumber, h.papers))
+                blocks.add(PhotoBlock.HouseTableHeader)
+                wh.forEachIndexed { idx, h ->
+                    val activePapers = h.papers.filter { it in AppConstants.PAPER_CATEGORIES }
+                    if (activePapers.isNotEmpty()) {
+                        blocks.add(PhotoBlock.HouseRow(h.houseNumber, activePapers, zebra = idx % 2 == 1))
+                    }
                 }
-                rows.add(
-                    RowItem.TotalRow(
-                        label = if (w.isNotEmpty()) "WING $w કુલ:" else "કુલ:",
-                        counts = countsFor(wh)
-                    )
-                )
+                // Wing subtotal table (only if building has wings)
+                if (hasMultipleWings) {
+                    val wingItems = activeCategoryCounts(wh)
+                    if (wingItems.isNotEmpty()) {
+                        val wLabel = if (w.isNotEmpty()) "WING $w કુલ" else "કુલ"
+                        blocks.add(PhotoBlock.Gap(8f))
+                        blocks.add(PhotoBlock.TotalTable(wLabel, wingItems, grandStyle = false))
+                    }
+                }
+                blocks.add(PhotoBlock.Gap(10f))
+            }
+
+            // Building Total Table (at the end of each building/society)
+            val bldgItems = activeCategoryCounts(hs)
+            if (bldgItems.isNotEmpty()) {
+                blocks.add(PhotoBlock.TotalTable("કુલ ($nm)", bldgItems, grandStyle = (targetBuildingId != null)))
+                blocks.add(PhotoBlock.Gap(16f))
+            }
+        }
+
+        // Grand Total Table at the very bottom for full-line photos
+        if (targetBuildingId == null && activeAll.isNotEmpty()) {
+            val grandItems = activeCategoryCounts(activeAll)
+            if (grandItems.isNotEmpty()) {
+                blocks.add(PhotoBlock.TotalTable("કુલ ચાલુ પેપર ($lineName)", grandItems, grandStyle = true))
             }
         }
 
         val width = 1000
-        val rowHeight = 50
-        val headerHeight = 108
-        val bottomPad = 36
-        val height = (headerHeight + 48 + rows.size * rowHeight + bottomPad).coerceAtLeast(240)
+        val pad = 28f
+        val innerW = width - pad * 2
+        val headerBoxTop = 24f
+        val headerBoxHeight = 106f
+        val contentStartY = headerBoxTop + headerBoxHeight + 18f
+        val contentHeight = if (blocks.isEmpty()) 90f else blocks.sumOf { it.height.toDouble() }.toFloat()
+        val height = (contentStartY + contentHeight + 34f).toInt().coerceAtLeast(280)
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val gujFont = ResourcesCompat.getFont(context, R.font.noto_sans_gujarati) ?: Typeface.DEFAULT
         val boldFont = Typeface.create(gujFont, Typeface.BOLD)
-
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        // White background
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
         canvas.drawColor(Color.WHITE)
 
-        // Header bar
+        // 1. TOP BOX: PREET NEWS PAPER
+        val headerRect = RectF(pad, headerBoxTop, width - pad, headerBoxTop + headerBoxHeight)
         paint.color = Color.parseColor("#0F4C81")
-        canvas.drawRect(0f, 0f, width.toFloat(), headerHeight.toFloat(), paint)
+        canvas.drawRoundRect(headerRect, 14f, 14f, paint)
+        strokePaint.color = Color.parseColor("#F59E0B")
+        strokePaint.strokeWidth = 4f
+        canvas.drawRoundRect(headerRect, 14f, 14f, strokePaint)
 
         paint.typeface = boldFont
+        paint.textAlign = Paint.Align.CENTER
         paint.color = Color.WHITE
-        paint.textSize = 36f
-        canvas.drawText("${title.uppercase()}  ·  ${BusinessLogic.todayDisplay()}", 28f, 56f, paint)
+        paint.textSize = 42f
+        canvas.drawText("PREET NEWS PAPER", width / 2f, headerBoxTop + 56f, paint)
 
-        if (targetBuildingId != null) {
-            paint.textSize = 23f
-            paint.color = Color.parseColor("#DBEAFE")
-            canvas.drawText(lineName, 28f, 88f, paint)
-        } else {
-            paint.textSize = 21f
-            paint.color = Color.parseColor("#FCD34D")
-            canvas.drawText("PREET NEWS PAPER · કુલ ઘર: ${activeAll.size}", 28f, 88f, paint)
-        }
+        paint.textSize = 22f
+        paint.color = Color.parseColor("#FCD34D")
+        val subLine = "$lineName  ·  ${BusinessLogic.todayDisplay()}  ·  કુલ ઘર: ${activeAll.size}"
+        canvas.drawText(subLine, width / 2f, headerBoxTop + 88f, paint)
+        paint.textAlign = Paint.Align.LEFT
 
-        var y = headerHeight + 52f
-        if (rows.isEmpty()) {
+        var y = contentStartY
+        if (blocks.isEmpty()) {
             paint.color = Color.parseColor("#64748B")
             paint.textSize = 28f
-            canvas.drawText("કોઈ ચાલુ પેપર નથી", 28f, y, paint)
+            paint.textAlign = Paint.Align.CENTER
+            canvas.drawText("કોઈ ચાલુ પેપર નથી", width / 2f, y + 48f, paint)
             return bitmap
         }
 
-        for (r in rows) {
-            when (r) {
-                is RowItem.BuildingTitle -> {
+        val houseColW = 240f
+        val borderColor = Color.parseColor("#475569")
+
+        for (b in blocks) {
+            when (b) {
+                is PhotoBlock.Gap -> Unit
+
+                // 2. Building / Society Name Box
+                is PhotoBlock.BuildingBox -> {
+                    val box = RectF(pad, y + 4f, width - pad, y + b.height - 6f)
+                    paint.color = Color.parseColor("#EFF6FF")
+                    canvas.drawRoundRect(box, 10f, 10f, paint)
+                    strokePaint.color = Color.parseColor("#0F4C81")
+                    strokePaint.strokeWidth = 3f
+                    canvas.drawRoundRect(box, 10f, 10f, strokePaint)
+
+                    paint.typeface = boldFont
+                    paint.textAlign = Paint.Align.CENTER
                     paint.color = Color.parseColor("#0F4C81")
-                    paint.textSize = 32f
-                    paint.typeface = boldFont
-                    canvas.drawText(r.text, 28f, y, paint)
+                    paint.textSize = 31f
+                    canvas.drawText(b.name, width / 2f, y + 42f, paint)
+                    paint.textAlign = Paint.Align.LEFT
                 }
 
-                is RowItem.WingBand -> {
-                    paint.color = r.color
-                    canvas.drawRect(0f, y - 34f, width.toFloat(), y + 12f, paint)
+                is PhotoBlock.WingBand -> {
+                    paint.color = b.color
+                    canvas.drawRect(pad, y, width - pad, y + b.height, paint)
+                    strokePaint.color = borderColor
+                    strokePaint.strokeWidth = 2f
+                    canvas.drawRect(pad, y, width - pad, y + b.height, strokePaint)
+
                     paint.color = Color.WHITE
-                    paint.textSize = 28f
+                    paint.textSize = 25f
                     paint.typeface = boldFont
-                    canvas.drawText(r.text, 28f, y, paint)
+                    canvas.drawText(b.text, pad + 18f, y + 31f, paint)
                 }
 
-                is RowItem.TotalRow -> {
-                    paint.color = Color.parseColor("#F8FAFC")
-                    canvas.drawRect(12f, y - 30f, (width - 12).toFloat(), y + 12f, paint)
-                    var x = 28f
-                    paint.color = Color.parseColor("#475569")
+                // 3. House & Paper Category Table Header
+                is PhotoBlock.HouseTableHeader -> {
+                    val rect = RectF(pad, y, width - pad, y + b.height)
+                    paint.color = Color.parseColor("#E2E8F0")
+                    canvas.drawRect(rect, paint)
+                    strokePaint.color = borderColor
+                    strokePaint.strokeWidth = 2f
+                    canvas.drawRect(rect, strokePaint)
+                    canvas.drawLine(pad + houseColW, y, pad + houseColW, y + b.height, strokePaint)
+
+                    paint.color = Color.parseColor("#0F172A")
                     paint.textSize = 22f
                     paint.typeface = boldFont
-                    canvas.drawText(r.label, x, y, paint)
-                    x += paint.measureText(r.label) + 18f
+                    canvas.drawText("મકાન નં.", pad + 18f, y + 29f, paint)
+                    canvas.drawText("પેપર કેટેગરી", pad + houseColW + 18f, y + 29f, paint)
+                }
 
-                    paint.textSize = 25f
-                    AppConstants.PAPER_CATEGORIES.forEachIndexed { i, cat ->
-                        val txt = "$cat ${r.counts[i]}"
-                        paint.color = catHexColors[cat] ?: Color.BLACK
-                        canvas.drawText(txt, x, y, paint)
-                        x += paint.measureText(txt) + 22f
+                is PhotoBlock.HouseRow -> {
+                    val rect = RectF(pad, y, width - pad, y + b.height)
+                    paint.color = if (b.zebra) Color.parseColor("#F8FAFC") else Color.WHITE
+                    canvas.drawRect(rect, paint)
+                    strokePaint.color = Color.parseColor("#94A3B8")
+                    strokePaint.strokeWidth = 1.5f
+                    canvas.drawRect(rect, strokePaint)
+                    canvas.drawLine(pad + houseColW, y, pad + houseColW, y + b.height, strokePaint)
+
+                    paint.color = Color.parseColor("#0F172A")
+                    paint.textSize = 26f
+                    paint.typeface = boldFont
+                    canvas.drawText(b.house, pad + 18f, y + 32f, paint)
+
+                    // Colored paper category badges inside cell
+                    var px = pad + houseColW + 16f
+                    paint.textSize = 22f
+                    for (cat in b.papers) {
+                        val tw = paint.measureText(cat)
+                        val chipRect = RectF(px, y + 8f, px + tw + 20f, y + b.height - 8f)
+                        paint.color = catHexColors[cat] ?: Color.parseColor("#0F4C81")
+                        canvas.drawRoundRect(chipRect, 6f, 6f, paint)
+                        paint.color = Color.WHITE
+                        canvas.drawText(cat, px + 10f, y + 31f, paint)
+                        px += tw + 30f
                     }
                 }
 
-                is RowItem.HouseRow -> {
-                    paint.color = Color.parseColor("#0F172A")
-                    paint.textSize = 29f
-                    paint.typeface = boldFont
-                    canvas.drawText(r.house, 44f, y, paint)
+                // 4. Total Table (ONLY active paper categories with count > 0 + TOTAL column)
+                is PhotoBlock.TotalTable -> {
+                    val titleH = 34f
+                    val headerH = 36f
+                    val valueH = b.height - titleH - headerH - 4f
+                    val colCount = b.items.size + 1 // active categories + TOTAL column
+                    val colW = innerW / colCount.toFloat()
 
-                    var x = 250f
-                    paint.textSize = 27f
-                    r.papers.forEach { p ->
-                        paint.color = catHexColors[p] ?: Color.BLACK
-                        canvas.drawText(p, x, y, paint)
-                        x += paint.measureText(p) + 26f
+                    // Title strip
+                    paint.color = if (b.grandStyle) Color.parseColor("#0A355C") else Color.parseColor("#334155")
+                    canvas.drawRect(pad, y, width - pad, y + titleH, paint)
+                    paint.color = if (b.grandStyle) Color.parseColor("#FCD34D") else Color.WHITE
+                    paint.textSize = 21f
+                    paint.typeface = boldFont
+                    paint.textAlign = Paint.Align.CENTER
+                    canvas.drawText(b.title, width / 2f, y + 24f, paint)
+
+                    val hy = y + titleH
+                    val vy = hy + headerH
+                    val sumAll = b.items.sumOf { it.second }
+
+                    // Active Paper columns
+                    b.items.forEachIndexed { idx, (cat, count) ->
+                        val cx = pad + idx * colW
+                        val catCol = catHexColors[cat] ?: Color.parseColor("#0F4C81")
+                        // Header cell
+                        paint.color = catCol
+                        canvas.drawRect(cx, hy, cx + colW, vy, paint)
+                        paint.color = Color.WHITE
+                        paint.textSize = 22f
+                        canvas.drawText(cat, cx + colW / 2f, hy + 26f, paint)
+
+                        // Value cell
+                        paint.color = Color.WHITE
+                        canvas.drawRect(cx, vy, cx + colW, vy + valueH, paint)
+                        paint.color = catCol
+                        paint.textSize = if (b.grandStyle) 32f else 28f
+                        canvas.drawText(count.toString(), cx + colW / 2f, vy + valueH * 0.70f, paint)
+
+                        strokePaint.color = borderColor
+                        strokePaint.strokeWidth = 2f
+                        canvas.drawRect(cx, hy, cx + colW, vy, strokePaint)
+                        canvas.drawRect(cx, vy, cx + colW, vy + valueH, strokePaint)
                     }
-                    paint.color = Color.parseColor("#E2E8F0")
-                    paint.strokeWidth = 1f
-                    canvas.drawLine(36f, y + 12f, (width - 36).toFloat(), y + 12f, paint)
+
+                    // Final TOTAL column
+                    val tx = pad + b.items.size * colW
+                    paint.color = Color.parseColor("#0F172A")
+                    canvas.drawRect(tx, hy, tx + colW, vy, paint)
+                    paint.color = Color.WHITE
+                    paint.textSize = 22f
+                    canvas.drawText("TOTAL", tx + colW / 2f, hy + 26f, paint)
+
+                    paint.color = Color.parseColor("#FEF3C7")
+                    canvas.drawRect(tx, vy, tx + colW, vy + valueH, paint)
+                    paint.color = Color.parseColor("#0F172A")
+                    paint.textSize = if (b.grandStyle) 34f else 29f
+                    canvas.drawText(sumAll.toString(), tx + colW / 2f, vy + valueH * 0.70f, paint)
+
+                    strokePaint.color = borderColor
+                    strokePaint.strokeWidth = 2.5f
+                    canvas.drawRect(tx, hy, tx + colW, vy, strokePaint)
+                    canvas.drawRect(tx, vy, tx + colW, vy + valueH, strokePaint)
+                    canvas.drawRect(pad, y, width - pad, vy + valueH, strokePaint)
+
+                    paint.textAlign = Paint.Align.LEFT
                 }
             }
-            y += rowHeight
+            y += b.height
         }
 
         return bitmap

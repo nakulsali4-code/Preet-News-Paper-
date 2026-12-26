@@ -281,36 +281,8 @@ fun EntryScreen(
             }
         }
 
-        // Welcome hint when no mode is selected
-        if (mode == EntryMode.NONE) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, SlateBorder)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = activeLine,
-                            color = RoyalNavy,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = "ઉપરથી નવી એન્ટ્રી, ચાલુ/બંધ, ઇતિહાસ અથવા લાઇન ફોટો પસંદ કરો.",
-                            color = SlateMuted,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-        }
+        // Initially show only the 4 mode buttons until the user selects one
+
 
         // Entry Form (New OR Stop/Resume)
         if (mode == EntryMode.NEW || mode == EntryMode.TOGGLE) {

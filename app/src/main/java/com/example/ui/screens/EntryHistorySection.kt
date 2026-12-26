@@ -30,15 +30,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -56,7 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.ActiveHousePapers
 import com.example.data.BusinessLogic
 import com.example.data.PaperEntry
 import com.example.ui.AppUiState
@@ -64,10 +59,12 @@ import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.PaperBadge
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.CrimsonRed
+import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.RoyalNavy
 import com.example.ui.theme.SlateBorder
 import com.example.ui.theme.SlateMuted
+import com.example.ui.theme.SlateText
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -82,46 +79,30 @@ fun EntryHistorySection(
     val db = state.db
     val line = state.activeLine()
 
-    var selectedBuildingFilter by remember { mutableStateOf("") } // "" = none, "ALL" = all, else buildingId
     var searchQuery by remember { mutableStateOf("") }
+    val expandedBuildings = remember { mutableStateMapOf<String, Boolean>() }
     val expandedWings = remember { mutableStateMapOf<String, Boolean>() }
 
     var houseHistoryTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deleteHouseCandidate by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deleteEntryCandidate by remember { mutableStateOf<PaperEntry?>(null) }
 
-    val lineBuildings = remember(db.buildings, db.paperEntries, line) {
+    // Only show buildings / societies / shops that actually have entries on this line
+    val buildingsWithEntries = remember(db.buildings, db.paperEntries, line, searchQuery) {
+        val q = searchQuery.trim().lowercase()
         db.buildings
-            .filter { it.lineName == line && db.paperEntries.any { e -> e.buildingId == it.buildingId } }
-            .sortedBy { it.buildingName.lowercase() }
-    }
-
-    val activeHouses = remember(db.paperEntries, line, selectedBuildingFilter, searchQuery) {
-        if (selectedBuildingFilter.isBlank()) emptyList()
-        else {
-            val base = db.paperEntries.filter {
-                it.lineName == line && (selectedBuildingFilter == "ALL" || it.buildingId == selectedBuildingFilter)
-            }
-            val q = searchQuery.trim().lowercase()
-            BusinessLogic.computeActiveHouseMap(base).filter { h ->
+            .filter { b ->
+                if (b.lineName != line) return@filter false
+                val bEntries = db.paperEntries.filter { it.buildingId == b.buildingId }
+                if (bEntries.isEmpty()) return@filter false
                 if (q.isEmpty()) true
                 else {
-                    val (cn, cm) = BusinessLogic.customerInfoOf(db, h.buildingId, h.houseNumber)
-                    "${h.buildingName} ${h.houseNumber} $cn $cm".lowercase().contains(q)
+                    b.buildingName.lowercase().contains(q) || bEntries.any { e ->
+                        "${e.houseNumber} ${e.workerName} ${e.custName} ${e.entryDate}".lowercase().contains(q)
+                    }
                 }
             }
-        }
-    }
-
-    val recentHistoryEntries = remember(db.paperEntries, line, searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        db.paperEntries
-            .filter { e ->
-                e.lineName == line && (q.isEmpty() ||
-                    "${e.buildingName} ${e.houseNumber} ${e.workerName} ${e.custName} ${e.entryDate}".lowercase().contains(q))
-            }
-            .sortedByDescending { it.createdAt.ifBlank { it.entryDate } }
-            .take(120)
+            .sortedWith(compareBy({ it.type }, { it.buildingName.lowercase() }))
     }
 
     fun shareText(text: String) {
@@ -133,274 +114,284 @@ fun EntryHistorySection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Active Houses grouped by Building -> Wing
+        // Search bar + Share Today button
         Card(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = Color.White),
             border = BorderStroke(1.dp, SlateBorder)
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("શોધો (બિલ્ડિંગ, સોસાયટી, મકાન)", fontSize = 12.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        val today = BusinessLogic.todayIso()
+                        val todays = db.paperEntries.filter {
+                            (it.createdAt.ifBlank { it.entryDate }) == today && it.lineName == line
+                        }
+                        if (todays.isEmpty()) {
+                            onShowToast("આજની કોઈ એન્ટ્રી નથી", true)
+                        } else {
+                            shareText(todays.joinToString("\n\n") { BusinessLogic.formatEntryWhatsAppText(it) })
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier.heightIn(min = 50.dp)
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = "Share today", modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("આજની", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // Only Building / Society names list — tap any name to expand its houses & entries with Edit/Delete
+        if (buildingsWithEntries.isEmpty()) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, SlateBorder)
             ) {
                 Text(
-                    text = "ચાલુ પેપર યાદી ($line)",
-                    color = RoyalNavy,
-                    style = MaterialTheme.typography.titleMedium
+                    text = "આ લાઇનમાં કોઈ બિલ્ડિંગ કે સોસાયટીની એન્ટ્રી નથી.",
+                    color = SlateMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(16.dp)
                 )
-
-                var bldgExpanded by remember { mutableStateOf(false) }
-                ExposedDropdownMenuBox(
-                    expanded = bldgExpanded,
-                    onExpandedChange = { bldgExpanded = !bldgExpanded }
-                ) {
-                    val label = when (selectedBuildingFilter) {
-                        "" -> "-- બિલ્ડિંગ / દુકાન પસંદ કરો --"
-                        "ALL" -> "📋 બધા બિલ્ડિંગ"
-                        else -> lineBuildings.firstOrNull { it.buildingId == selectedBuildingFilter }?.buildingName ?: "--"
-                    }
-                    OutlinedTextField(
-                        value = label,
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(bldgExpanded) },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = bldgExpanded,
-                        onDismissRequest = { bldgExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("📋 બધા બિલ્ડિંગ", fontWeight = FontWeight.Bold) },
-                            onClick = {
-                                selectedBuildingFilter = "ALL"
-                                bldgExpanded = false
-                            }
-                        )
-                        lineBuildings.forEach { b ->
-                            DropdownMenuItem(
-                                text = { Text(b.buildingName, fontWeight = FontWeight.SemiBold) },
-                                onClick = {
-                                    selectedBuildingFilter = b.buildingId
-                                    bldgExpanded = false
-                                }
-                            )
-                        }
+            }
+        } else {
+            buildingsWithEntries.forEach { building ->
+                val bEntries = remember(db.paperEntries, building.buildingId) {
+                    db.paperEntries
+                        .filter { it.buildingId == building.buildingId }
+                        .sortedByDescending { it.createdAt.ifBlank { it.entryDate } }
+                }
+                val activeHouses = remember(bEntries) {
+                    BusinessLogic.computeActiveHouseMap(bEntries)
+                }
+                val q = searchQuery.trim().lowercase()
+                val filteredEntries = remember(bEntries, q) {
+                    if (q.isEmpty() || building.buildingName.lowercase().contains(q)) bEntries
+                    else bEntries.filter {
+                        "${it.houseNumber} ${it.workerName} ${it.custName} ${it.entryDate}".lowercase().contains(q)
                     }
                 }
+                val isOpen = expandedBuildings[building.buildingId] == true || q.isNotEmpty()
+                val prefix = when (building.type) {
+                    "society" -> "🏘️ "
+                    "shop" -> "🏪 "
+                    else -> "🏢 "
+                }
 
-                if (selectedBuildingFilter.isBlank()) {
-                    Text(
-                        text = "ઉપરથી બિલ્ડિંગ પસંદ કરો",
-                        color = SlateMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
-                } else if (activeHouses.isEmpty()) {
-                    Text(
-                        text = "કોઈ ચાલુ પેપર નથી.",
-                        color = SlateMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
-                } else {
-                    val byBuilding = activeHouses.groupBy { it.buildingId }
-                    byBuilding.forEach { (bid, houses) ->
-                        val bName = houses.first().buildingName
-                        Text(
-                            text = "🏢 $bName",
-                            color = RoyalNavy,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 14.sp,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                        val byWing = houses.groupBy { BusinessLogic.wingOfHouse(it.houseNumber) }
-                            .toSortedMap()
-                        byWing.forEach { (wing, wHouses) ->
-                            val key = "$bid|$wing"
-                            val isOpen = expandedWings[key] == true || searchQuery.isNotBlank()
-                            Surface(
-                                color = Color(0xFFF8FAFC),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, SlateBorder.copy(alpha = 0.6f)),
-                                modifier = Modifier.fillMaxWidth()
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.2.dp, if (isOpen) RoyalNavy else SlateBorder)
+                ) {
+                    Column {
+                        // Building / Society clickable header
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (isOpen) Color(0xFFEFF6FF) else Color.White)
+                                .clickable { expandedBuildings[building.buildingId] = !isOpen }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "$prefix${building.buildingName}",
+                                    color = RoyalNavy,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp
+                                )
+                                Text(
+                                    text = "ચાલુ ઘર: ${activeHouses.size} · કુલ એન્ટ્રી: ${bEntries.size}",
+                                    color = SlateMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Icon(
+                                imageVector = if (isOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = "Open building",
+                                tint = RoyalNavy,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        // Expanded content: Active houses (by wing) + Entry history, each with Edit & Delete
+                        AnimatedVisibility(visible = isOpen) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { expandedWings[key] = !isOpen }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "${if (wing.isNotEmpty()) "WING $wing" else "બધા ઘર"} · ${wHouses.size} ઘર",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
-                                        )
-                                        Icon(
-                                            imageVector = if (isOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                            contentDescription = "Expand",
-                                            tint = SlateMuted,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    AnimatedVisibility(visible = isOpen) {
-                                        Column {
-                                            wHouses.forEach { h ->
-                                                val (cn, cm) = BusinessLogic.customerInfoOf(db, h.buildingId, h.houseNumber)
-                                                HorizontalDivider(color = SlateBorder.copy(alpha = 0.5f))
+                                // Active Houses by Wing
+                                if (activeHouses.isNotEmpty()) {
+                                    Text(
+                                        text = "ચાલુ પેપર (${activeHouses.size} ઘર)",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 12.sp,
+                                        color = EmeraldDark
+                                    )
+                                    val byWing = activeHouses.groupBy { BusinessLogic.wingOfHouse(it.houseNumber) }
+                                        .toSortedMap()
+                                    byWing.forEach { (wing, wHouses) ->
+                                        val wKey = "${building.buildingId}|$wing"
+                                        val wOpen = expandedWings[wKey] ?: (byWing.size == 1 || q.isNotEmpty())
+                                        Surface(
+                                            color = Color(0xFFF8FAFC),
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, SlateBorder.copy(alpha = 0.7f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column {
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .padding(start = 6.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
+                                                        .clickable { expandedWings[wKey] = !wOpen }
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
-                                                    IconButton(onClick = { houseHistoryTarget = h.buildingId to h.houseNumber }) {
-                                                        Icon(Icons.Rounded.History, contentDescription = "History", tint = RoyalNavy, modifier = Modifier.size(18.dp))
-                                                    }
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = h.houseNumber,
-                                                            fontWeight = FontWeight.ExtraBold,
-                                                            fontSize = 13.sp
-                                                        )
-                                                        if (cn.isNotBlank() || cm.isNotBlank()) {
-                                                            Text(
-                                                                text = listOfNotNull(cn.takeIf { it.isNotBlank() }, cm.takeIf { it.isNotBlank() }).joinToString(" · "),
-                                                                fontSize = 11.sp,
-                                                                color = SlateMuted
-                                                            )
+                                                    Text(
+                                                        text = "${if (wing.isNotEmpty()) "WING $wing" else "બધા ઘર"} · ${wHouses.size} ઘર",
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp,
+                                                        color = SlateText
+                                                    )
+                                                    Icon(
+                                                        imageVector = if (wOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                        contentDescription = "Expand wing",
+                                                        tint = SlateMuted,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                AnimatedVisibility(visible = wOpen) {
+                                                    Column {
+                                                        wHouses.forEach { h ->
+                                                            val (cn, cm) = BusinessLogic.customerInfoOf(db, h.buildingId, h.houseNumber)
+                                                            HorizontalDivider(color = SlateBorder.copy(alpha = 0.5f))
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .padding(start = 4.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                IconButton(onClick = { houseHistoryTarget = h.buildingId to h.houseNumber }) {
+                                                                    Icon(Icons.Rounded.History, contentDescription = "History", tint = RoyalNavy, modifier = Modifier.size(18.dp))
+                                                                }
+                                                                Column(modifier = Modifier.weight(1f)) {
+                                                                    Text(
+                                                                        text = h.houseNumber,
+                                                                        fontWeight = FontWeight.ExtraBold,
+                                                                        fontSize = 13.sp
+                                                                    )
+                                                                    if (cn.isNotBlank() || cm.isNotBlank()) {
+                                                                        Text(
+                                                                            text = listOfNotNull(cn.takeIf { it.isNotBlank() }, cm.takeIf { it.isNotBlank() }).joinToString(" · "),
+                                                                            fontSize = 10.sp,
+                                                                            color = SlateMuted
+                                                                        )
+                                                                    }
+                                                                    FlowRow(
+                                                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                                        modifier = Modifier.padding(top = 2.dp)
+                                                                    ) {
+                                                                        h.papers.forEach { PaperBadge(it) }
+                                                                    }
+                                                                }
+                                                                IconButton(onClick = { onEditEntry(h.lastEntry) }) {
+                                                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
+                                                                }
+                                                                IconButton(onClick = { deleteHouseCandidate = h.buildingId to h.houseNumber }) {
+                                                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = CrimsonRed, modifier = Modifier.size(18.dp))
+                                                                }
+                                                            }
                                                         }
-                                                        FlowRow(
-                                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                                                            modifier = Modifier.padding(top = 2.dp)
-                                                        ) {
-                                                            h.papers.forEach { PaperBadge(it) }
-                                                        }
-                                                    }
-                                                    IconButton(onClick = { onEditEntry(h.lastEntry) }) {
-                                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
-                                                    }
-                                                    IconButton(onClick = { deleteHouseCandidate = h.buildingId to h.houseNumber }) {
-                                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = CrimsonRed, modifier = Modifier.size(18.dp))
                                                     }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
 
-        // Full Searchable History + WhatsApp Share
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            border = BorderStroke(1.dp, SlateBorder)
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("શોધો (બિલ્ડિંગ, મકાન, નામ)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            val today = BusinessLogic.todayIso()
-                            val todays = db.paperEntries.filter {
-                                (it.createdAt.ifBlank { it.entryDate }) == today && it.lineName == line
-                            }
-                            if (todays.isEmpty()) {
-                                onShowToast("આજની કોઈ એન્ટ્રી નથી", true)
-                            } else {
-                                shareText(todays.joinToString("\n\n") { BusinessLogic.formatEntryWhatsAppText(it) })
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier.heightIn(min = 50.dp)
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Share today", modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("આજની", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                if (recentHistoryEntries.isEmpty()) {
-                    Text(
-                        text = "કોઈ એન્ટ્રી નથી",
-                        color = SlateMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
-                } else {
-                    recentHistoryEntries.forEach { e ->
-                        HorizontalDivider(color = SlateBorder.copy(alpha = 0.5f))
-                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
+                                // Entry History inside this Building/Society with Edit & Delete
+                                HorizontalDivider(color = SlateBorder)
                                 Text(
-                                    text = "${e.buildingName} · ${e.houseNumber}",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
+                                    text = "📜 એન્ટ્રી ઇતિહાસ (${filteredEntries.size})",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp,
+                                    color = RoyalNavy
                                 )
-                                Text(
-                                    text = e.entryDate,
-                                    color = SlateMuted,
-                                    fontSize = 11.sp
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = e.workerName,
-                                    fontSize = 11.sp,
-                                    color = SlateMuted,
-                                    modifier = Modifier.padding(end = 6.dp)
-                                )
-                                StatusPill(isStopped = e.isStopped)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                FlowRow(
-                                    modifier = Modifier.weight(1f),
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    e.activeOrStoppedPapers().forEach { PaperBadge(it) }
-                                }
-                                IconButton(onClick = { onEditEntry(e) }) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(onClick = { deleteEntryCandidate = e }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = CrimsonRed, modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(onClick = { shareText(BusinessLogic.formatEntryWhatsAppText(e)) }) {
-                                    Icon(Icons.Rounded.Share, contentDescription = "Share", tint = EmeraldGreen, modifier = Modifier.size(18.dp))
+                                filteredEntries.take(60).forEach { e ->
+                                    Surface(
+                                        color = Color(0xFFF8FAFC),
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, SlateBorder.copy(alpha = 0.5f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 4.dp, end = 2.dp)) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(end = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = "${e.houseNumber} · ${e.workerName}",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp
+                                                )
+                                                Text(
+                                                    text = e.entryDate,
+                                                    color = SlateMuted,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                StatusPill(isStopped = e.isStopped)
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                FlowRow(
+                                                    modifier = Modifier.weight(1f),
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    e.activeOrStoppedPapers().forEach { PaperBadge(it) }
+                                                }
+                                                IconButton(onClick = { onEditEntry(e) }) {
+                                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
+                                                }
+                                                IconButton(onClick = { deleteEntryCandidate = e }) {
+                                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = CrimsonRed, modifier = Modifier.size(18.dp))
+                                                }
+                                                IconButton(onClick = { shareText(BusinessLogic.formatEntryWhatsAppText(e)) }) {
+                                                    Icon(Icons.Rounded.Share, contentDescription = "Share", tint = EmeraldGreen, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

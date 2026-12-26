@@ -42,6 +42,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -111,19 +112,28 @@ fun DashboardScreen(
 
     val expandedLines = remember { mutableStateMapOf<String, Boolean>() }
     var deleteCandidate by remember { mutableStateOf<PaperEntry?>(null) }
+    // Category drill-down modal: Pair(category, optional lineFilter)
+    var categoryDetailTarget by remember { mutableStateOf<Pair<String, String?>?>(null) }
 
-    val todayIso = remember { BusinessLogic.todayIso() }
-    val tomorrowIso = remember { BusinessLogic.isoPlusDays(1) }
-    val nowHm = remember { BusinessLogic.currentTimeHm() }
-    val threeDaysAgoIso = remember { BusinessLogic.isoPlusDays(-3) }
+    val todayIso = remember(state.syncVersion) { BusinessLogic.todayIso() }
+    val tomorrowIso = remember(state.syncVersion) { BusinessLogic.isoPlusDays(1) }
+    val nowHm = remember(state.syncVersion, db.reminders) { BusinessLogic.currentTimeHm() }
+    val threeDaysAgoIso = remember(state.syncVersion) { BusinessLogic.isoPlusDays(-3) }
+
+    fun normalizeHm(raw: String): String {
+        val parts = raw.trim().split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull() ?: return "00:00"
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        return "%02d:%02d".format(h.coerceIn(0, 23), m.coerceIn(0, 59))
+    }
 
     val dueScheduledReminders = remember(db.reminders, user.id, todayIso, nowHm) {
         db.reminders.filter { r ->
             (r.forStaff == user.id || r.forStaff == "ALL") &&
                 r.doneMap[user.id] != true &&
                 r.snoozeMap[user.id] != todayIso &&
-                (r.date < todayIso || (r.date == todayIso && r.time <= nowHm))
-        }.sortedBy { "${it.date} ${it.time}" }
+                (r.date < todayIso || (r.date == todayIso && normalizeHm(r.time) <= nowHm))
+        }.sortedBy { "${it.date} ${normalizeHm(it.time)}" }
     }
 
     val dueEntryReminders = remember(db.paperEntries, todayIso, tomorrowIso, user) {
@@ -232,6 +242,7 @@ fun DashboardScreen(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .background(paperCategoryColor(cat))
+                                                .clickable { categoryDetailTarget = cat to null }
                                                 .padding(vertical = 8.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -286,6 +297,7 @@ fun DashboardScreen(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .background(c.copy(alpha = 0.1f))
+                                                    .clickable { categoryDetailTarget = cat to line }
                                                     .padding(vertical = 8.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
@@ -340,6 +352,7 @@ fun DashboardScreen(
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .clickable { categoryDetailTarget = cat to null }
                                                 .padding(vertical = 9.dp)
                                         )
                                     }
@@ -393,11 +406,30 @@ fun DashboardScreen(
                                             fontWeight = FontWeight.Bold,
                                             style = MaterialTheme.typography.bodyMedium
                                         )
-                                        Text(
-                                            text = "${rem.date} · ${rem.time}",
-                                            color = SlateMuted,
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "📅 ${rem.date} · ⏰ ${rem.time.ifBlank { "09:00" }}",
+                                                color = SlateMuted,
+                                                fontWeight = FontWeight.SemiBold,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            Surface(
+                                                color = VioletSoft,
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "👤 ${AppConstants.STAFF_NAMES_GU[rem.forStaff] ?: rem.forStaff}",
+                                                    color = VioletText,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Button(
@@ -808,6 +840,132 @@ fun DashboardScreen(
             }
 
             item { Spacer(modifier = Modifier.height(12.dp)) }
+        }
+    }
+
+    categoryDetailTarget?.let { (cat, lineFilter) ->
+        ModalBottomSheet(onDismissRequest = { categoryDetailTarget = null }) {
+            val catColor = paperCategoryColor(cat)
+            val scopedEntries = db.paperEntries.filter { e ->
+                (lineFilter == null || e.lineName == lineFilter) &&
+                    (e.countOf(cat) > 0 || (e.isStopped && cat in e.stopPapers))
+            }.sortedByDescending { it.createdAt.ifBlank { it.entryDate } }
+            val activeHouses = BusinessLogic.computeActiveHouseMap(
+                db.paperEntries.filter { lineFilter == null || it.lineName == lineFilter }
+            ).filter { cat in it.papers }
+            val titleScope = if (lineFilter == null) "બધી લાઇન" else (AppConstants.LINE_SHORT_GU[lineFilter] ?: lineFilter)
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PaperBadge(cat)
+                        Text(
+                            text = "$titleScope · ચાલુ: ${activeHouses.size} · ઇતિહાસ: ${scopedEntries.size}",
+                            color = catColor,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                }
+                if (activeHouses.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "ચાલુ મકાન (${activeHouses.size})",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                            color = RoyalNavy,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    activeHouses.forEach { h ->
+                        item(key = "cat_active_${h.buildingId}_${h.houseNumber}") {
+                            val (cn, cm) = BusinessLogic.customerInfoOf(db, h.buildingId, h.houseNumber)
+                            Surface(
+                                color = catColor.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, catColor.copy(alpha = 0.3f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${h.buildingName} · ${h.houseNumber}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        if (cn.isNotBlank() || cm.isNotBlank()) {
+                                            Text("$cn $cm".trim(), fontSize = 10.sp, color = SlateMuted)
+                                        }
+                                    }
+                                    StatusPill(isStopped = false)
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        text = "એન્ટ્રી ઇતિહાસ (${scopedEntries.size})",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                        color = SlateText,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                if (scopedEntries.isEmpty()) {
+                    item {
+                        Text(
+                            text = "આ પેપર માટે કોઈ વિગત નથી.",
+                            color = SlateMuted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                } else {
+                    scopedEntries.take(80).forEach { entry ->
+                        item(key = "cat_hist_${entry.entryId}") {
+                            Surface(
+                                color = Color.White,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, SlateBorder.copy(alpha = 0.6f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${entry.buildingName} · ${entry.houseNumber}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(
+                                            text = "${entry.entryDate} · ${entry.workerName}",
+                                            fontSize = 10.sp,
+                                            color = SlateMuted
+                                        )
+                                    }
+                                    StatusPill(isStopped = entry.isStopped)
+                                    IconButton(onClick = {
+                                        categoryDetailTarget = null
+                                        onEditEntry(entry)
+                                    }) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(onClick = { deleteCandidate = entry }) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = CrimsonRed, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

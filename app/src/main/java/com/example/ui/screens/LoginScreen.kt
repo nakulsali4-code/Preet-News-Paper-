@@ -62,8 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AppConstants
+import androidx.compose.foundation.layout.PaddingValues
 import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.LoginRainbowColors
+import com.example.ui.theme.RichRainbowColors
 import com.example.ui.theme.RoyalNavy
 import com.example.ui.theme.SlateMuted
 
@@ -233,10 +235,16 @@ fun LoginScreen(
                         onClick = { onLogin(selectedAccount.id, password) },
                         enabled = !isLoading,
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = RoyalNavy),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.Transparent,
+                            disabledContainerColor = Color.Transparent
+                        ),
+                        contentPadding = PaddingValues(0.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 50.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Brush.horizontalGradient(RichRainbowColors))
                             .testTag("login_submit_button")
                     ) {
                         if (isLoading) {
@@ -248,6 +256,7 @@ fun LoginScreen(
                         } else {
                             Text(
                                 text = "ખોલો",
+                                color = Color.White,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )

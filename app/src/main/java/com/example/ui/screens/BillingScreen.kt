@@ -72,9 +72,9 @@ import com.example.ui.theme.SlateText
 import com.example.ui.theme.paperCategoryColor
 
 private enum class BillingSubTab(val label: String) {
-    PAYMENTS("પેમેન્ટ"),
     BILLS("માસિક બિલ"),
-    LEDGER("લેજર")
+    PAYMENTS("પેમેન્ટ એન્ટ્રી"),
+    LEDGER("ગ્રાહક લેજર")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,7 +84,8 @@ fun BillingScreen(
     onGenerateBills: (monthIso: String) -> Unit,
     onSavePayments: (buildingId: String, date: String, amountsByHouse: Map<String, Double>) -> Unit
 ) {
-    var subTab by remember { mutableStateOf(BillingSubTab.PAYMENTS) }
+    // Initially show only the 3 sub-buttons; table/form opens only after user taps one
+    var subTab by remember { mutableStateOf<BillingSubTab?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -100,26 +101,27 @@ fun BillingScreen(
                 BillingSubTab.entries.forEach { tab ->
                     val selected = subTab == tab
                     Button(
-                        onClick = { subTab = tab },
+                        onClick = { subTab = if (selected) null else tab },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (selected) RoyalNavy else Color.White,
                             contentColor = if (selected) Color.White else SlateText
                         ),
-                        border = if (selected) null else BorderStroke(1.dp, SlateBorder),
+                        border = if (selected) null else BorderStroke(1.5.dp, SlateBorder),
                         shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("billing_subtab_${tab.name.lowercase()}")
                     ) {
-                        Text(tab.label, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        Text(tab.label, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                     }
                 }
             }
         }
 
         when (subTab) {
+            null -> Unit
             BillingSubTab.PAYMENTS -> item {
                 PaymentsBatchSection(state = state, onSavePayments = onSavePayments)
             }
@@ -550,52 +552,104 @@ private fun MonthlyBillsTreeSection(
                                             Icon(if (bOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = "Expand", modifier = Modifier.size(18.dp))
                                         }
                                         AnimatedVisibility(visible = bOpen) {
-                                            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                // Bill column header row
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(Color(0xFFE2E8F0), RoundedCornerShape(6.dp))
+                                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text("મકાન / મહિનો", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                                                    Text("પેપર", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(66.dp), textAlign = TextAlign.End)
+                                                    Text("સર્વિસ", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = EmeraldDark, modifier = Modifier.width(50.dp), textAlign = TextAlign.End)
+                                                    Text("કુલ", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = RoyalNavy, modifier = Modifier.width(54.dp), textAlign = TextAlign.End)
+                                                }
                                                 houses.forEach { h ->
                                                     val hBills = bBills.filter { it.houseNumber == h }.sortedByDescending { it.billingMonth }
                                                     val (cn, cm) = BusinessLogic.customerInfoOf(db, b.buildingId, h)
                                                     hBills.forEachIndexed { idx, bill ->
-                                                        HorizontalDivider(color = SlateBorder.copy(alpha = 0.4f))
-                                                        Row(
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .padding(vertical = 6.dp),
-                                                            verticalAlignment = Alignment.CenterVertically
+                                                        Surface(
+                                                            color = Color.White,
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            border = BorderStroke(1.dp, SlateBorder.copy(alpha = 0.6f))
                                                         ) {
-                                                            Column(modifier = Modifier.weight(1f)) {
-                                                                if (idx == 0) {
-                                                                    Text(h, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                                                                    if (cn.isNotBlank() || cm.isNotBlank()) {
-                                                                        Text("$cn $cm".trim(), fontSize = 10.sp, color = SlateMuted)
+                                                            Column(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                                            ) {
+                                                                Row(
+                                                                    modifier = Modifier.fillMaxWidth(),
+                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                ) {
+                                                                    Column(modifier = Modifier.weight(1f)) {
+                                                                        if (idx == 0) {
+                                                                            Text(h, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                                                                            if (cn.isNotBlank() || cm.isNotBlank()) {
+                                                                                Text("$cn $cm".trim(), fontSize = 10.sp, color = SlateMuted)
+                                                                            }
+                                                                        }
+                                                                        Text(
+                                                                            text = BusinessLogic.monthLabel(bill.billingMonth),
+                                                                            fontSize = 10.sp,
+                                                                            fontWeight = FontWeight.Bold,
+                                                                            color = RoyalNavy
+                                                                        )
                                                                     }
-                                                                }
-                                                            }
-                                                            Text(BusinessLogic.monthLabel(bill.billingMonth), fontSize = 11.sp, modifier = Modifier.width(52.dp))
-                                                            Column(modifier = Modifier.width(84.dp)) {
-                                                                AppConstants.PAPER_CATEGORIES.filter { bill.amountOf(it) > 0.0 }.forEach { cat ->
+                                                                    Column(
+                                                                        modifier = Modifier.width(66.dp),
+                                                                        horizontalAlignment = Alignment.End
+                                                                    ) {
+                                                                        AppConstants.PAPER_CATEGORIES.filter { bill.amountOf(it) > 0.0 }.forEach { cat ->
+                                                                            Text(
+                                                                                text = "$cat ${BusinessLogic.formatNumberCompact(bill.amountOf(cat))}",
+                                                                                color = paperCategoryColor(cat),
+                                                                                fontSize = 10.sp,
+                                                                                fontWeight = FontWeight.Bold
+                                                                            )
+                                                                        }
+                                                                        Text(
+                                                                            text = BusinessLogic.formatRupees(bill.customerTotal),
+                                                                            fontSize = 10.sp,
+                                                                            fontWeight = FontWeight.SemiBold,
+                                                                            color = SlateMuted
+                                                                        )
+                                                                    }
+                                                                    Surface(
+                                                                        color = Color(0xFFECFDF5),
+                                                                        shape = RoundedCornerShape(6.dp),
+                                                                        border = BorderStroke(1.dp, EmeraldDark.copy(alpha = 0.3f)),
+                                                                        modifier = Modifier
+                                                                            .width(50.dp)
+                                                                            .padding(start = 3.dp)
+                                                                    ) {
+                                                                        Text(
+                                                                            text = BusinessLogic.formatRupees(bill.serviceCharge),
+                                                                            fontSize = 10.sp,
+                                                                            fontWeight = FontWeight.ExtraBold,
+                                                                            color = EmeraldDark,
+                                                                            textAlign = TextAlign.Center,
+                                                                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 3.dp)
+                                                                        )
+                                                                    }
                                                                     Text(
-                                                                        text = "$cat ${BusinessLogic.formatNumberCompact(bill.amountOf(cat))}",
-                                                                        color = paperCategoryColor(cat),
-                                                                        fontSize = 11.sp,
-                                                                        fontWeight = FontWeight.Bold
+                                                                        text = BusinessLogic.formatRupees(bill.totalBill),
+                                                                        fontSize = 12.sp,
+                                                                        fontWeight = FontWeight.ExtraBold,
+                                                                        color = RoyalNavy,
+                                                                        modifier = Modifier.width(54.dp),
+                                                                        textAlign = TextAlign.End
                                                                     )
                                                                 }
                                                             }
-                                                            Text(
-                                                                text = BusinessLogic.formatRupees(bill.serviceCharge),
-                                                                fontSize = 11.sp,
-                                                                color = EmeraldDark,
-                                                                modifier = Modifier.width(48.dp),
-                                                                textAlign = TextAlign.End
-                                                            )
-                                                            Text(
-                                                                text = BusinessLogic.formatRupees(bill.totalBill),
-                                                                fontSize = 12.sp,
-                                                                fontWeight = FontWeight.ExtraBold,
-                                                                color = RoyalNavy,
-                                                                modifier = Modifier.width(58.dp),
-                                                                textAlign = TextAlign.End
-                                                            )
                                                         }
                                                     }
                                                 }

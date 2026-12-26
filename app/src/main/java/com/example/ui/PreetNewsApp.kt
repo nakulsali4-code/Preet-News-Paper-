@@ -80,6 +80,12 @@ import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.RoyalNavy
 import com.example.ui.theme.RoyalNavyDark
 import com.example.ui.theme.RoyalNavyLight
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
+import com.example.ui.theme.RichRainbowColors
 import com.example.ui.theme.SlateBg
 import com.example.ui.theme.SlateText
 import kotlinx.coroutines.flow.SharedFlow
@@ -281,12 +287,10 @@ private fun AppTopHeader(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(RoyalNavyDark, RoyalNavy, RoyalNavyLight)
-                )
+                brush = Brush.horizontalGradient(colors = RichRainbowColors)
             )
             .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 2.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -301,69 +305,89 @@ private fun AppTopHeader(
                     painter = painterResource(R.drawable.ic_launcher_art_1798166855531),
                     contentDescription = stringResource(R.string.cd_app_logo),
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "PREET NEWS PAPER",
                             color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            fontSize = 13.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = TextStyle(
+                                shadow = Shadow(
+                                    color = Color.Black.copy(alpha = 0.35f),
+                                    offset = Offset(0f, 1f),
+                                    blurRadius = 3f
+                                )
+                            )
                         )
                         if (state.isSyncing) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
                             CircularProgressIndicator(
                                 color = AmberGold,
                                 strokeWidth = 2.dp,
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(11.dp)
                             )
                         }
                     }
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            color = Color.White,
-                            shape = RoundedCornerShape(6.dp)
+                            color = Color.White.copy(alpha = 0.94f),
+                            shape = RoundedCornerShape(5.dp)
                         ) {
                             Text(
                                 text = state.currentTab.label,
                                 color = RoyalNavy,
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                         Surface(
                             color = AmberGold,
-                            shape = RoundedCornerShape(6.dp)
+                            shape = RoundedCornerShape(5.dp)
                         ) {
                             Text(
                                 text = lineText,
                                 color = SlateText,
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
                 }
             }
 
-            Button(
-                onClick = onLogout,
-                colors = ButtonDefaults.buttonColors(containerColor = CrimsonRed),
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            Box(
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("logout_button")
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clickable(onClick = onLogout)
+                    .testTag("logout_button"),
+                contentAlignment = Alignment.CenterEnd
             ) {
-                Text("બહાર", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                Surface(
+                    color = CrimsonRed,
+                    shape = RoundedCornerShape(8.dp),
+                    shadowElevation = 2.dp
+                ) {
+                    Text(
+                        text = "બહાર",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
         }
     }

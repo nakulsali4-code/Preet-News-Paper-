@@ -54,3 +54,15 @@ val LoginRainbowColors = listOf(
     Color(0xFF6366F1),
     Color(0xFFA855F7)
 )
+
+// High-contrast rich rainbow gradient for compact top header banner & rainbow buttons
+val RichRainbowColors = listOf(
+    Color(0xFFBE123C),
+    Color(0xFFEA580C),
+    Color(0xFFB45309),
+    Color(0xFF047857),
+    Color(0xFF0E7490),
+    Color(0xFF4338CA),
+    Color(0xFF7E22CE)
+)
+
