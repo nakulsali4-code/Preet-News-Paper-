@@ -99,9 +99,11 @@ import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.onGoogleIdPickerClicked
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOutGoogle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.components.ApprovedEmailsDialog
-import com.example.ui.components.AutoUpdatePromptDialog
-import com.example.ui.components.TopUpdateAvailableBanner
+import com.example.ui.components.ForceUpdateScreen
 import com.example.ui.components.UpdateCheckDialog
 import com.example.ui.screens.BillingScreen
 import com.example.ui.screens.DashboardScreen
@@ -159,12 +161,55 @@ fun PreetNewsApp(
         )
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var requiredUpdate by remember { mutableStateOf<UpdateCheckResult.Found?>(null) }
+    var updateCheckTick by remember { mutableIntStateOf(0) }
+    var isRecheckingUpdate by remember { mutableStateOf(false) }
+
     DisposableEffect(firebaseAuth) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             firebaseUser = auth.currentUser
         }
         firebaseAuth.addAuthStateListener(listener)
         onDispose { firebaseAuth.removeAuthStateListener(listener) }
+    }
+
+    // Automatically re-check for updates every time the app starts or returns to foreground.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                updateCheckTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(updateCheckTick, firebaseUser?.uid) {
+        isRecheckingUpdate = true
+        try {
+            val cloudTarget = if (firebaseUser != null) {
+                allowedEmailsRepository.fetchSharedUpdateTarget().getOrNull()
+            } else null
+            if (!cloudTarget.isNullOrBlank()) {
+                AppUpdater.saveTarget(context, cloudTarget)
+            }
+            val check = AppUpdater.checkLatestUpdate(context, cloudTarget)
+            when (check) {
+                is UpdateCheckResult.Found -> {
+                    val isNewer = AppUpdater.isNewerVersion(check.tagName, BuildConfig.VERSION_NAME)
+                    requiredUpdate = if (isNewer) check else null
+                }
+                is UpdateCheckResult.NotFound -> {
+                    requiredUpdate = null
+                }
+                is UpdateCheckResult.Error -> {
+                    // Preserve known required update if offline so it cannot be bypassed.
+                }
+            }
+        } finally {
+            isRecheckingUpdate = false
+        }
     }
 
     // Attempt silent Google Sign-In once on cold start when no session exists yet.
@@ -225,6 +270,23 @@ fun PreetNewsApp(
         toasts.collect { toast ->
             snackbarHostState.showSnackbar(message = toast.message)
         }
+    }
+
+    // Mandatory update gate: blocks the entire app until the newer APK version is installed.
+    val forcedUpdate = requiredUpdate
+    if (forcedUpdate != null) {
+        ForceUpdateScreen(
+            update = forcedUpdate,
+            isRechecking = isRecheckingUpdate,
+            onUpdateNow = {
+                val ok = AppUpdater.openDownloadUrl(context, forcedUpdate.downloadUrl)
+                if (!ok) {
+                    viewModel.showToast("ડાઉનલોડ લિંક ખુલી શકી નથી", true)
+                }
+            },
+            onRecheck = { updateCheckTick++ }
+        )
+        return
     }
 
     // Gate entire app behind 1-time verified & approved Google email login.
@@ -300,58 +362,15 @@ fun PreetNewsApp(
     val googleUid = firebaseUser!!.uid
 
     key(googleUid) {
-        var availableAutoUpdate by remember { mutableStateOf<UpdateCheckResult.Found?>(null) }
-        var showAutoUpdatePopup by remember { mutableStateOf(false) }
-        var autoUpdateChecked by remember { mutableStateOf(false) }
-
-        val triggerAutoUpdateInstall: (UpdateCheckResult.Found) -> Unit = { update ->
-            AppUpdater.markTagHandled(context, update.tagName)
-            val ok = AppUpdater.openDownloadUrl(context, update.downloadUrl)
-            if (!ok) {
-                viewModel.showToast("ડાઉનલોડ લિંક ખુલી શકી નથી", true)
-            }
-            showAutoUpdatePopup = false
-        }
-
-        // Silent background APK update check for every approved staff member (including Nakul).
-        // Uses the shared Firestore update source if set by Nakul, falling back to local default.
-        LaunchedEffect(googleUid) {
-            if (!autoUpdateChecked) {
-                autoUpdateChecked = true
-                val cloudTarget = allowedEmailsRepository.fetchSharedUpdateTarget().getOrNull()
-                if (!cloudTarget.isNullOrBlank()) {
-                    AppUpdater.saveTarget(context, cloudTarget)
-                }
-                val check = AppUpdater.checkLatestUpdate(context, cloudTarget)
-                if (check is UpdateCheckResult.Found &&
-                    AppUpdater.shouldPromptAutoUpdate(context, check.tagName, BuildConfig.VERSION_NAME)
-                ) {
-                    availableAutoUpdate = check
-                    showAutoUpdatePopup = true
-                }
-            }
-        }
-
         val currentUser = state.currentUser
         if (!state.isLoggedIn || currentUser == null) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                availableAutoUpdate?.let { update ->
-                    TopUpdateAvailableBanner(
-                        update = update,
-                        onClick = { triggerAutoUpdateInstall(update) },
-                        modifier = Modifier
-                            .background(Color(0xFF065F46))
-                            .windowInsetsPadding(WindowInsets.statusBars)
-                    )
-                }
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    LoginScreen(
-                        isLoading = state.isLoggingIn,
-                        errorMessage = state.loginError,
-                        onLogin = viewModel::login,
-                        onOpenUpdate = { showUpdateDialog = true }
-                    )
-                }
+            Box(modifier = Modifier.fillMaxSize()) {
+                LoginScreen(
+                    isLoading = state.isLoggingIn,
+                    errorMessage = state.loginError,
+                    onLogin = viewModel::login,
+                    onOpenUpdate = { showUpdateDialog = true }
+                )
             }
             if (showUpdateDialog) {
                 UpdateCheckDialog(
@@ -413,15 +432,6 @@ fun PreetNewsApp(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        availableAutoUpdate?.let { update ->
-                            TopUpdateAvailableBanner(
-                                update = update,
-                                onClick = { triggerAutoUpdateInstall(update) },
-                                modifier = Modifier
-                                    .background(Color(0xFF065F46))
-                                    .windowInsetsPadding(WindowInsets.statusBars)
-                            )
-                        }
                         AppTopHeader(
                             state = state,
                             settings = userSettings,
@@ -435,7 +445,7 @@ fun PreetNewsApp(
                                 showSettings = false
                                 viewModel.switchTab(AppTab.NOTES)
                             },
-                            applyStatusBarInset = availableAutoUpdate == null
+                            applyStatusBarInset = true
                         )
                         if (userSettings.showQuoteBanner) {
                             PositiveQuoteBanner(
@@ -656,16 +666,6 @@ fun PreetNewsApp(
             }
         }
     }
-        }
-
-        if (showAutoUpdatePopup) {
-            availableAutoUpdate?.let { update ->
-                AutoUpdatePromptDialog(
-                    update = update,
-                    onUpdateNow = { triggerAutoUpdateInstall(update) },
-                    onLater = { showAutoUpdatePopup = false }
-                )
-            }
         }
     }
 }

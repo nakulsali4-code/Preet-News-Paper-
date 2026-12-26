@@ -5,13 +5,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Refresh
@@ -523,6 +527,189 @@ fun TopUpdateAvailableBanner(
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Mandatory full-screen update gate.
+ * Shown whenever a genuinely newer APK version exists; cannot be dismissed
+ * or bypassed with the Back button until the new version is installed.
+ */
+@Composable
+fun ForceUpdateScreen(
+    update: UpdateCheckResult.Found,
+    isRechecking: Boolean,
+    onUpdateNow: () -> Unit,
+    onRecheck: () -> Unit
+) {
+    androidx.activity.compose.BackHandler(enabled = true) {
+        // Intentionally blocked until user installs the required update.
+    }
+
+    Surface(
+        color = RoyalNavy,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(Modifier.fillMaxSize())
+            .testTag("force_update_screen")
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Surface(
+                    color = EmeraldGreen.copy(alpha = 0.2f),
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    border = BorderStroke(2.dp, AmberGold),
+                    modifier = Modifier.size(88.dp)
+                ) {
+                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = "અપડેટ જરૂરી છે",
+                            tint = AmberGold,
+                            modifier = Modifier.size(46.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    text = "PREET NEWS PAPER",
+                    color = AmberGold,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "નવું અપડેટ જરૂરી છે!",
+                    color = Color.White,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Surface(
+                    color = Color.White,
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 10.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            color = Color(0xFFECFDF5),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.5.dp, EmeraldGreen),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = buildString {
+                                        append("નવું વર્ઝન: ${update.tagName}")
+                                        if (update.publishedDate.isNotBlank()) {
+                                            append(" · ${update.publishedDate}")
+                                        }
+                                    },
+                                    color = EmeraldDark,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp
+                                )
+                                Text(
+                                    text = "તમારું હાલનું વર્ઝન: v${BuildConfig.VERSION_NAME}",
+                                    color = SlateMuted,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "એપમાં નવો ફેરફાર આવ્યો છે. જ્યાં સુધી તમે અપડેટ નહીં કરો ત્યાં સુધી એપ શરૂ થશે નહીં.\n\nતમારું લોગિન અને બધો ડેટા સલામત રહેશે.",
+                            color = SlateText,
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+
+                        Button(
+                            onClick = onUpdateNow,
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .testTag("force_update_now_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "હમણાં અપડેટ કરો",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.5.sp
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onRecheck,
+                            enabled = !isRechecking,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("force_update_recheck_button")
+                        ) {
+                            if (isRechecking) {
+                                CircularProgressIndicator(
+                                    color = RoyalNavy,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("ચેક થઈ રહ્યું છે...", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("ફરીથી ચેક કરો", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
