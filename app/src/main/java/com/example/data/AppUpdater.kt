@@ -27,7 +27,7 @@ object AppUpdater {
     private const val PREFS_NAME = "preet_updater_prefs"
     private const val KEY_REPO_OR_URL = "repo_or_apk_url"
     private const val KEY_HANDLED_TAG = "last_handled_release_tag"
-    const val DEFAULT_REPO = "nakulsali4-code/preet-newspaper-app"
+    const val DEFAULT_REPO = "nakulsali4-code/Preet-News-Paper-"
 
     private val client by lazy {
         OkHttpClient.Builder()
