@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,10 +60,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,15 +84,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.data.AllowedEmailsRepository
 import com.example.data.AppConstants
 import com.example.data.BannerTheme
 import com.example.data.PersonalSettingsStore
 import com.example.data.UserSettings
+import com.example.data.isCreatorEmail
+import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.onGoogleSignInClicked
+import com.example.ui.auth.signOutGoogle
+import com.example.ui.components.ApprovedEmailsDialog
 import com.example.ui.components.UpdateCheckDialog
 import com.example.ui.screens.BillingScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DirectoryScreen
+import com.example.ui.screens.EmailGateScreen
+import com.example.ui.screens.EmailGateState
 import com.example.ui.screens.EntryScreen
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.NotesScreen
@@ -99,9 +111,9 @@ import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.WallpaperBackgroundLayer
 import com.example.ui.screens.bannerBrush
+import com.google.firebase.auth.FirebaseAuth
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CrimsonRed
-import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.RoyalNavy
 import com.example.ui.theme.RoyalNavyDark
 import com.example.ui.theme.RoyalNavyLight
@@ -122,7 +134,78 @@ fun PreetNewsApp(
     toasts: SharedFlow<ToastEvent>,
     viewModel: AppViewModel
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var showApprovedEmailsDialog by remember { mutableStateOf(false) }
+
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val allowedEmailsRepository = remember(context) { AllowedEmailsRepository(context) }
+    val firebaseAuth = remember { FirebaseAuth.getInstance() }
+    var firebaseUser by remember { mutableStateOf(firebaseAuth.currentUser) }
+    var autoSignInTried by remember { mutableStateOf(false) }
+    var approvalCheckTick by remember { mutableIntStateOf(0) }
+    var gateState by remember {
+        mutableStateOf<EmailGateState>(
+            if (firebaseAuth.currentUser != null) EmailGateState.Checking else EmailGateState.NeedsSignIn()
+        )
+    }
+
+    DisposableEffect(firebaseAuth) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            firebaseUser = auth.currentUser
+        }
+        firebaseAuth.addAuthStateListener(listener)
+        onDispose { firebaseAuth.removeAuthStateListener(listener) }
+    }
+
+    // Attempt silent Google Sign-In once on cold start when no session exists yet.
+    LaunchedEffect(Unit) {
+        if (firebaseAuth.currentUser == null && !autoSignInTried) {
+            autoSignInTried = true
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                scope = scope,
+                onAuthSuccess = { firebaseUser = firebaseAuth.currentUser },
+                onUnauthenticated = {
+                    if (firebaseAuth.currentUser == null) {
+                        gateState = EmailGateState.NeedsSignIn()
+                    }
+                }
+            )
+        }
+    }
+
+    // Verify signed-in Google email against creator-managed Firestore allowlist.
+    LaunchedEffect(firebaseUser?.uid, firebaseUser?.email, approvalCheckTick) {
+        val user = firebaseUser
+        if (user == null) {
+            showApprovedEmailsDialog = false
+            gateState = EmailGateState.NeedsSignIn()
+            return@LaunchedEffect
+        }
+        val email = user.email.orEmpty().trim()
+        if (!user.isEmailVerified || email.isBlank()) {
+            gateState = EmailGateState.NotApproved(email.ifBlank { "Unknown" })
+            return@LaunchedEffect
+        }
+        gateState = EmailGateState.Checking
+        val result = allowedEmailsRepository.checkMyApproval(email)
+        gateState = result.fold(
+            onSuccess = { approved ->
+                if (approved) EmailGateState.Approved(email)
+                else EmailGateState.NotApproved(email)
+            },
+            onFailure = { error ->
+                EmailGateState.Error(
+                    email = email,
+                    message = error.localizedMessage ?: "ઇન્ટરનેટ તપાસો અને ફરી પ્રયાસ કરો."
+                )
+            }
+        )
+    }
 
     LaunchedEffect(toasts) {
         toasts.collect { toast ->
@@ -130,25 +213,70 @@ fun PreetNewsApp(
         }
     }
 
-    if (!state.isLoggedIn) {
-        LoginScreen(
-            isLoading = state.isLoggingIn,
-            errorMessage = state.loginError,
-            onLogin = viewModel::login
+    // Gate entire app behind 1-time verified & approved Google email login.
+    // Firebase Auth persists the session permanently until app uninstall or account switch.
+    val currentGate = gateState
+    if (currentGate !is EmailGateState.Approved || firebaseUser == null) {
+        EmailGateScreen(
+            gateState = currentGate,
+            onGoogleSignIn = {
+                gateState = EmailGateState.NeedsSignIn(isBusy = true)
+                onGoogleSignInClicked(
+                    context = context,
+                    credentialManager = credentialManager,
+                    scope = scope,
+                    onAuthSuccess = {
+                        firebaseUser = firebaseAuth.currentUser
+                        approvalCheckTick++
+                    },
+                    onAuthError = { msg ->
+                        gateState = EmailGateState.NeedsSignIn(isBusy = false, errorMessage = msg)
+                    },
+                    onAuthCancelled = {
+                        gateState = EmailGateState.NeedsSignIn(isBusy = false)
+                    }
+                )
+            },
+            onRetryCheck = { approvalCheckTick++ },
+            onSwitchAccount = {
+                viewModel.logout()
+                signOutGoogle(credentialManager, scope) {
+                    firebaseUser = null
+                    gateState = EmailGateState.NeedsSignIn()
+                }
+            }
         )
         return
     }
 
-    val context = LocalContext.current
-    val currentUser = state.currentUser ?: return
-    val allowedTabs = state.allowedTabs()
+    val verifiedGoogleEmail = currentGate.email
+    val isCreatorAccount = isCreatorEmail(verifiedGoogleEmail)
+    val googleUid = firebaseUser!!.uid
+
+    key(googleUid) {
+        val currentUser = state.currentUser
+        if (!state.isLoggedIn || currentUser == null) {
+            LoginScreen(
+                isLoading = state.isLoggingIn,
+                errorMessage = state.loginError,
+                onLogin = viewModel::login,
+                onOpenUpdate = { showUpdateDialog = true }
+            )
+            if (showUpdateDialog) {
+                UpdateCheckDialog(
+                    onDismiss = { showUpdateDialog = false },
+                    onSyncDataNow = viewModel::refreshNow,
+                    onShowToast = viewModel::showToast
+                )
+            }
+        } else {
+            val allowedTabs = state.allowedTabs()
 
     // Strictly personal per-staff settings stored locally on this device
     var userSettings by remember(currentUser.id) {
         mutableStateOf(PersonalSettingsStore.load(context, currentUser.id))
     }
     var showSettings by remember { mutableStateOf(false) }
-    var showUpdateDialog by remember { mutableStateOf(false) }
 
     val lang = userSettings.language
     val dailyQuote = remember(lang, userSettings.customQuote) {
@@ -194,8 +322,7 @@ fun PreetNewsApp(
                         if (userSettings.showQuoteBanner) {
                             PositiveQuoteBanner(
                                 quote = dailyQuote,
-                                settings = userSettings,
-                                onOpenUpdate = { showUpdateDialog = true }
+                                settings = userSettings
                             )
                         }
                     }
@@ -301,11 +428,24 @@ fun PreetNewsApp(
                                 onResetSettings = {
                                     userSettings = PersonalSettingsStore.reset(context, currentUser.id)
                                 },
-                                onOpenUpdate = { showUpdateDialog = true },
                                 onSyncNow = viewModel::refreshNow,
                                 onLogout = viewModel::logout,
                                 onBack = { showSettings = false },
-                                onShowToast = viewModel::showToast
+                                onShowToast = viewModel::showToast,
+                                googleEmail = verifiedGoogleEmail,
+                                isCreator = isCreatorAccount,
+                                onManageApprovedEmails = if (isCreatorAccount) {
+                                    { showApprovedEmailsDialog = true }
+                                } else null,
+                                onSwitchGoogleAccount = {
+                                    showApprovedEmailsDialog = false
+                                    showSettings = false
+                                    viewModel.logout()
+                                    signOutGoogle(credentialManager, scope) {
+                                        firebaseUser = null
+                                        gateState = EmailGateState.NeedsSignIn()
+                                    }
+                                }
                             )
                         } else {
                             when (state.currentTab) {
@@ -328,8 +468,7 @@ fun PreetNewsApp(
                                     onDeleteHouse = viewModel::deleteHouse,
                                     onGeneratePhoto = viewModel::generateLinePhoto,
                                     onClearPhoto = viewModel::clearGeneratedPhoto,
-                                    onShowToast = viewModel::showToast,
-                                    onOpenUpdate = { showUpdateDialog = true }
+                                    onShowToast = viewModel::showToast
                                 )
 
                                 AppTab.DIRECTORY -> DirectoryScreen(
@@ -376,14 +515,16 @@ fun PreetNewsApp(
                 )
             }
 
-            if (showUpdateDialog) {
-                UpdateCheckDialog(
-                    onDismiss = { showUpdateDialog = false },
-                    onSyncDataNow = viewModel::refreshNow,
+            if (showApprovedEmailsDialog && isCreatorAccount) {
+                ApprovedEmailsDialog(
+                    repository = allowedEmailsRepository,
+                    onDismiss = { showApprovedEmailsDialog = false },
                     onShowToast = viewModel::showToast
                 )
             }
         }
+    }
+    }
     }
 }
 
@@ -583,8 +724,7 @@ private fun AppTopHeader(
 @Composable
 private fun PositiveQuoteBanner(
     quote: String,
-    settings: UserSettings,
-    onOpenUpdate: () -> Unit
+    settings: UserSettings
 ) {
     val isYellow = settings.bannerTheme == BannerTheme.ELECTRIC_YELLOW
     val bgBrush = if (isYellow) {
@@ -634,9 +774,9 @@ private fun PositiveQuoteBanner(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 8.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
@@ -644,6 +784,7 @@ private fun PositiveQuoteBanner(
                     tint = starTint,
                     modifier = Modifier.size(18.dp)
                 )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = quote,
                     color = textColor,
@@ -651,44 +792,15 @@ private fun PositiveQuoteBanner(
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    overflow = TextOverflow.Ellipsis
                 )
-                // Direct in-app Update button so users never have to browse GitHub manually
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clickable(onClick = onOpenUpdate)
-                        .testTag("header_update_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        color = EmeraldGreen,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.5.dp, Color.White),
-                        shadowElevation = 3.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = AppStrings.updateBtn(settings.language),
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = AppStrings.updateBtn(settings.language),
-                                color = Color.White,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = starTint,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
         Box(

@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -74,6 +75,7 @@ import com.example.data.BannerTheme
 import com.example.data.PersonalSettingsStore
 import com.example.ui.AppStrings
 import com.example.ui.theme.CrimsonRed
+import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.RichRainbowColors
 import com.example.ui.theme.RoyalNavy
 import com.example.ui.theme.SlateMuted
@@ -95,7 +97,8 @@ internal val PositiveMorningQuotes = listOf(
 fun LoginScreen(
     isLoading: Boolean,
     errorMessage: String,
-    onLogin: (userId: String, password: String) -> Unit
+    onLogin: (userId: String, password: String) -> Unit,
+    onOpenUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var selectedAccount by remember { mutableStateOf(AppConstants.STAFF_ACCOUNTS.first()) }
@@ -392,6 +395,32 @@ fun LoginScreen(
                                     text = AppStrings.openBtn(lang),
                                     color = Color.White,
                                     fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+
+                        if (selectedAccount.id == "STAFF03") {
+                            Button(
+                                onClick = onOpenUpdate,
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("login_update_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = AppStrings.updateBtn(lang),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = AppStrings.updateBtn(lang),
+                                    color = Color.White,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }

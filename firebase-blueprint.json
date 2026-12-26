@@ -1,0 +1,45 @@
+{
+  "entities": {
+    "AllowedEmail": {
+      "title": "AllowedEmail",
+      "description": "Approved Google email address permitted to sign in and use the app.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Lowercase trimmed Gmail address approved by the creator; matches the document ID."
+        },
+        "label": {
+          "type": "string",
+          "description": "Optional staff name or note for this approved email (0 to 80 chars)."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this email currently has permission to access the app."
+        },
+        "addedBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator who added this email."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp() when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp() on each update."
+        }
+      },
+      "required": ["email", "label", "active", "addedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/allowed_emails/{emailId}": {
+      "schema": { "$ref": "#/entities/AllowedEmail" },
+      "description": "Creator-managed allowlist of verified Google email addresses allowed to access the app."
+    }
+  }
+}

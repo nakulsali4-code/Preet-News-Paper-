@@ -1,0 +1,94 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string;
+    }
+
+    function isCreator() {
+      return isVerifiedEmail() &&
+        request.auth.token.email.lower() == 'nakulsali4@gmail.com';
+    }
+
+    function isValidEmailId(emailId) {
+      return emailId is string &&
+        emailId.size() >= 5 &&
+        emailId.size() <= 254 &&
+        emailId.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidAllowedEmail(data, emailId) {
+      return data.email is string &&
+        data.email == emailId &&
+        data.email.size() >= 5 &&
+        data.email.size() <= 254 &&
+        data.label is string &&
+        data.label.size() <= 80 &&
+        data.active is bool &&
+        data.addedBy is string &&
+        data.addedBy.size() >= 1 &&
+        data.addedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.createdAt <= request.time &&
+        data.updatedAt is timestamp &&
+        data.updatedAt <= request.time;
+    }
+
+    match /allowed_emails/{emailId} {
+      // Each signed-in verified user can read only their own approval status doc;
+      // the creator can read any doc. Prevents listing/leaking other staff emails.
+      allow get: if isVerifiedEmail() &&
+        isValidEmailId(emailId) &&
+        (isCreator() || emailId == request.auth.token.email.lower());
+
+      // Only the creator can list all approved emails
+      allow list: if isCreator();
+
+      // Only the creator can add new approved emails
+      allow create: if isCreator() &&
+        isValidEmailId(emailId) &&
+        incoming().keys().hasAll(['email', 'label', 'active', 'addedBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['email', 'label', 'active', 'addedBy', 'createdAt', 'updatedAt']) &&
+        isValidAllowedEmail(incoming(), emailId) &&
+        incoming().addedBy == request.auth.uid &&
+        incoming().createdAt is timestamp &&
+        incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp &&
+        incoming().updatedAt <= request.time;
+
+      // Only the creator can toggle active status or update label; immutable fields locked
+      allow update: if isCreator() &&
+        isValidEmailId(emailId) &&
+        isValidAllowedEmail(incoming(), emailId) &&
+        incoming().email == existing().email &&
+        incoming().addedBy == existing().addedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp &&
+        incoming().updatedAt <= request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['label', 'active', 'updatedAt']);
+
+      // Only the creator can remove approved emails
+      allow delete: if isCreator() && isValidEmailId(emailId);
+    }
+  }
+}

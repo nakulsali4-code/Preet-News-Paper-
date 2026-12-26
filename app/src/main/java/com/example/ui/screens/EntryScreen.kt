@@ -99,8 +99,7 @@ fun EntryScreen(
     onDeleteHouse: (buildingId: String, houseNumber: String) -> Unit,
     onGeneratePhoto: (lineName: String, targetBuildingId: String?) -> Unit,
     onClearPhoto: () -> Unit,
-    onShowToast: (String, Boolean) -> Unit,
-    onOpenUpdate: () -> Unit = {}
+    onShowToast: (String, Boolean) -> Unit
 ) {
     val db = state.db
     val activeLine = state.activeLine()
@@ -293,18 +292,6 @@ fun EntryScreen(
                             onClick = {
                                 mode = if (mode == EntryMode.PHOTO) EntryMode.NONE else EntryMode.PHOTO
                             }
-                        )
-                    }
-                    if (isIdle) {
-                        ModeButton(
-                            text = "🔄 અપડેટ (નવી APK)",
-                            selected = false,
-                            containerColor = Color(0xFF7C3AED),
-                            minHeight = 58.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("entry_update_button"),
-                            onClick = onOpenUpdate
                         )
                     }
                 }

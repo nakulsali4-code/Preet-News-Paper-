@@ -29,15 +29,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,11 +99,14 @@ fun SettingsScreen(
     settings: UserSettings,
     onSettingsChanged: (UserSettings) -> Unit,
     onResetSettings: () -> Unit,
-    onOpenUpdate: () -> Unit,
     onSyncNow: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit,
-    onShowToast: (String, Boolean) -> Unit
+    onShowToast: (String, Boolean) -> Unit,
+    googleEmail: String? = null,
+    isCreator: Boolean = false,
+    onManageApprovedEmails: (() -> Unit)? = null,
+    onSwitchGoogleAccount: (() -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
 
@@ -209,6 +213,25 @@ fun SettingsScreen(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                    if (!googleEmail.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Email,
+                                contentDescription = null,
+                                tint = RoyalNavy,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = googleEmail,
+                                color = RoyalNavy,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                     Text(
                         text = AppStrings.settingsOnlyMineNote(lang),
@@ -510,21 +533,24 @@ fun SettingsScreen(
         // 5. App Actions (Update, Sync, Reset Personal Settings, Logout)
         item {
             SettingsCard(
-                icon = Icons.Rounded.SystemUpdate,
+                icon = Icons.Rounded.Sync,
                 title = AppStrings.appActionsHeading(lang),
                 accent = RoyalNavy
             ) {
-                Button(
-                    onClick = onOpenUpdate,
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(AppStrings.checkUpdateBtn(lang), fontWeight = FontWeight.ExtraBold)
+                if (isCreator && onManageApprovedEmails != null) {
+                    Button(
+                        onClick = onManageApprovedEmails,
+                        colors = ButtonDefaults.buttonColors(containerColor = RoyalNavy),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("manage_approved_emails_button")
+                    ) {
+                        Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("મંજૂર ઈમેલ (Nakul)", fontWeight = FontWeight.ExtraBold)
+                    }
                 }
                 OutlinedButton(
                     onClick = {
@@ -571,6 +597,20 @@ fun SettingsScreen(
                         Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(AppStrings.logoutBtn(lang), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                    }
+                }
+                if (onSwitchGoogleAccount != null) {
+                    OutlinedButton(
+                        onClick = onSwitchGoogleAccount,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_switch_google_button")
+                    ) {
+                        Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Google એકાઉન્ટ બદલો", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
