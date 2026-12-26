@@ -20,6 +20,7 @@ import com.example.data.ReminderItem
 import com.example.data.Society
 import com.example.data.SyncApi
 import com.example.data.UserAccount
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AppTab(val label: String) {
     DASHBOARD("ડેશબોર્ડ"),
@@ -116,10 +118,56 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
         _uiState.update { it.copy(isLoggingIn = true, loginError = "") }
         viewModelScope.launch {
-            val cached = cache.load(userId)
+            val cached = withContext(Dispatchers.IO) { cache.load(userId) }
+            val fastHashOk = cached != null && withContext(Dispatchers.IO) {
+                cache.matchesVerifiedSessionHash(userId, password)
+            }
+
+            if (cached != null && fastHashOk) {
+                // Open instantly from cache, then verify & sync live with server in background
+                authUser = userId
+                authPassword = password
+                _uiState.update {
+                    it.copy(
+                        isLoggedIn = true,
+                        isLoggingIn = false,
+                        loginError = "",
+                        currentUser = account,
+                        syncVersion = cached.version,
+                        db = cached.db,
+                        showLinePicker = account.isOwner,
+                        selectedOwnerLine = if (account.isOwner) null else account.line,
+                        currentTab = AppTab.DASHBOARD
+                    )
+                }
+                startAutoPolling()
+                launch {
+                    when (val verRes = syncApi.checkVersion(userId, password)) {
+                        is ApiResult.Success -> {
+                            if (verRes.value != cached.version) {
+                                pullFromServer(force = true)
+                            }
+                        }
+                        is ApiResult.Error -> {
+                            val msg = verRes.message
+                            if (msg.contains("પાસવર્ડ") || msg.contains("બ્લોક") || msg.contains("ખોટો")) {
+                                withContext(Dispatchers.IO) { cache.clear(userId) }
+                                authUser = null
+                                authPassword = null
+                                autoPollJob?.cancel()
+                                autoPollJob = null
+                                _uiState.value = AppUiState(loginError = msg)
+                            }
+                        }
+                    }
+                }
+                return@launch
+            }
+
             if (cached != null) {
                 when (val verRes = syncApi.checkVersion(userId, password)) {
                     is ApiResult.Success -> {
+                        withContext(Dispatchers.IO) { cache.saveVerifiedSessionHash(userId, password) }
                         authUser = userId
                         authPassword = password
                         _uiState.update {
@@ -148,11 +196,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 when (val pullRes = syncApi.pull(userId, password)) {
                     is ApiResult.Success -> {
-                        authUser = userId
-                        authPassword = password
                         val loadedDb = pullRes.value.data ?: AppDatabase()
                         val version = pullRes.value.version
-                        cache.save(userId, version, loadedDb)
+                        withContext(Dispatchers.IO) {
+                            cache.save(userId, version, loadedDb)
+                            cache.saveVerifiedSessionHash(userId, password)
+                        }
+                        authUser = userId
+                        authPassword = password
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
@@ -260,11 +311,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
-        val oldUser = authUser
         flushPendingPush()
         autoPollJob?.cancel()
         autoPollJob = null
-        if (oldUser != null) cache.clear(oldUser)
+        // Keep local cache & verified hash so the next login opens instantly
         authUser = null
         authPassword = null
         _uiState.value = AppUiState()
@@ -563,16 +613,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             showToast("પહેલા બિલ્ડિંગ / સોસાયટી પસંદ કરો", isError = true)
             return false
         }
-        val cleanHouses = rawHouseInput.uppercase()
+        val rawItems = rawHouseInput.uppercase()
             .split(Regex("[,;\\n]+"))
             .map { it.trim() }
             .filter { it.isNotBlank() }
-            .map { h ->
-                if (wing.isNotBlank() && !h.startsWith("$wing-")) {
-                    "$wing-${h.replace(Regex("^[A-Z]+[-\\s]?"), "")}"
-                } else h
+
+        // Strict wing isolation: never silently move a house from one wing into another
+        val selectedWingNorm = wing.trim().uppercase()
+        val cleanHouses = mutableListOf<String>()
+        for (item in rawItems) {
+            val typedWing = BusinessLogic.wingOfHouse(item)
+            if (selectedWingNorm.isNotBlank()) {
+                if (typedWing.isNotBlank() && typedWing != selectedWingNorm) {
+                    showToast("તમે વિંગ $selectedWingNorm પસંદ કરી છે! '$item' બીજી વિંગનું છે.", isError = true)
+                    return false
+                }
+                val digits = item.replace(Regex("^[A-Z]+[-\\s]*"), "").trim()
+                if (digits.isBlank()) {
+                    showToast("સાચો મકાન નંબર લખો", isError = true)
+                    return false
+                }
+                cleanHouses.add("$selectedWingNorm-$digits")
+            } else {
+                cleanHouses.add(item)
             }
-            .sortedWith(BusinessLogic::compareHouseNumbers)
+        }
+        cleanHouses.sortWith(BusinessLogic::compareHouseNumbers)
 
         if (cleanHouses.isEmpty()) {
             showToast("મકાન નંબર લખો", isError = true)

@@ -66,3 +66,21 @@ val RichRainbowColors = listOf(
     Color(0xFF7E22CE)
 )
 
+// Distinct background colors for each of the 3 staff members
+val StaffSandipColor = Color(0xFF1D4ED8) // Royal Blue
+val StaffPankajColor = Color(0xFF0F766E) // Deep Teal
+val StaffNakulColor = Color(0xFFBE185D)  // Vibrant Berry Pink
+val StaffAllColor = Color(0xFFD97706)    // Warm Amber
+
+fun staffBgColor(staffIdOrName: String): Color {
+    val key = staffIdOrName.trim().uppercase()
+    return when {
+        key == "STAFF01" || key.contains("SANDIP") || key.contains("સંદીપ") -> StaffSandipColor
+        key == "STAFF02" || key.contains("PANKAJ") || key.contains("પંકજ") -> StaffPankajColor
+        key == "STAFF03" || key.contains("NAKUL") || key.contains("નકુલ") -> StaffNakulColor
+        key == "ALL" || key.contains("બધા") -> StaffAllColor
+        else -> RoyalNavy
+    }
+}
+
+

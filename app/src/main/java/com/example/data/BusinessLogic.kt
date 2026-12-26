@@ -353,7 +353,7 @@ object BusinessLogic {
         val activeMap = computeActiveHouseMap(entries).associateBy { it.houseNumber }
         val houses = (entries.map { it.houseNumber } + db.monthlyBills.filter { it.buildingId == buildingId }.map { it.houseNumber })
             .distinct()
-            .filter { wingFilter.isBlank() || it.startsWith("$wingFilter-") }
+            .filter { wingFilter.isBlank() || wingOfHouse(it) == wingFilter.uppercase() }
             .sortedWith(::compareHouseNumbers)
 
         return houses.mapNotNull { h ->

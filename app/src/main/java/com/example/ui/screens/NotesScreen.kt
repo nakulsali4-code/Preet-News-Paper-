@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +59,7 @@ import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.RoyalNavy
 import com.example.ui.theme.SlateBorder
 import com.example.ui.theme.SlateMuted
+import com.example.ui.theme.staffBgColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -204,7 +206,20 @@ fun NotesScreen(
                         ) {
                             targetOptions.forEach { (id, text) ->
                                 DropdownMenuItem(
-                                    text = { Text(text, fontWeight = FontWeight.Bold) },
+                                    text = {
+                                        Surface(
+                                            color = staffBgColor(id),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = text,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 12.sp,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    },
                                     onClick = {
                                         remFor = id
                                         staffMenuExpanded = false
@@ -250,12 +265,19 @@ fun NotesScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp
                                     )
-                                    Text(
-                                        text = AppConstants.STAFF_NAMES_GU[r.forStaff] ?: r.forStaff,
-                                        fontSize = 11.sp,
-                                        color = RoyalNavy,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Surface(
+                                        color = staffBgColor(r.forStaff),
+                                        shape = RoundedCornerShape(5.dp)
+                                    ) {
+                                        Text(
+                                            text = AppConstants.STAFF_NAMES_GU[r.forStaff] ?: r.forStaff,
+                                            fontSize = 10.sp,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                                 IconButton(onClick = { onDeleteReminder(r.id) }) {
                                     Icon(Icons.Rounded.Close, contentDescription = "Delete reminder", tint = CrimsonRed)

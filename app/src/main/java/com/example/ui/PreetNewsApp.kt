@@ -125,7 +125,9 @@ fun PreetNewsApp(
             topBar = {
                 AppTopHeader(
                     state = state,
-                    onLogout = viewModel::logout
+                    onLogout = viewModel::logout,
+                    onOpenLineSwitcher = viewModel::openLineSwitcher,
+                    onOpenNotes = { viewModel.switchTab(AppTab.NOTES) }
                 )
             },
             bottomBar = {
@@ -205,16 +207,7 @@ fun PreetNewsApp(
                             state = state,
                             onRefresh = viewModel::refreshNow,
                             onEditEntry = viewModel::startEditingEntry,
-                            onDeleteEntry = viewModel::deleteEntry,
-                            onMarkEntryRemDone = viewModel::markEntryReminderDone,
-                            onSnoozeEntryRem = viewModel::snoozeEntryReminder,
-                            onMarkEntrySeen = viewModel::markEntrySeen,
-                            onMarkAllFeedSeen = viewModel::markAllFeedSeen,
-                            onMarkReminderDone = viewModel::markReminderDone,
-                            onSnoozeReminder = viewModel::snoozeReminder,
-                            onToggleNakulAccess = viewModel::toggleNakulFullAccess,
-                            onOpenNotes = { viewModel.switchTab(AppTab.NOTES) },
-                            onOpenLineSwitcher = viewModel::openLineSwitcher
+                            onDeleteEntry = viewModel::deleteEntry
                         )
 
                         AppTab.ENTRY -> EntryScreen(
@@ -280,7 +273,9 @@ fun PreetNewsApp(
 @Composable
 private fun AppTopHeader(
     state: AppUiState,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    onOpenLineSwitcher: () -> Unit,
+    onOpenNotes: () -> Unit
 ) {
     val lineText = AppConstants.LINE_SHORT_GU[state.activeLine()] ?: state.activeLine()
     Box(
@@ -302,7 +297,7 @@ private fun AppTopHeader(
                 modifier = Modifier.weight(1f)
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_launcher_art_1798166855531),
+                    painter = painterResource(R.drawable.ic_launcher_art_v2_1798257973446),
                     contentDescription = stringResource(R.string.cd_app_logo),
                     modifier = Modifier
                         .size(28.dp)
@@ -368,25 +363,70 @@ private fun AppTopHeader(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clickable(onClick = onLogout)
-                    .testTag("logout_button"),
-                contentAlignment = Alignment.CenterEnd
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Surface(
-                    color = CrimsonRed,
-                    shape = RoundedCornerShape(8.dp),
-                    shadowElevation = 2.dp
+                if (state.currentUser?.isOwner == true) {
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 42.dp, minHeight = 48.dp)
+                            .clickable(onClick = onOpenLineSwitcher),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            color = Color.White.copy(alpha = 0.9f),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            Text(
+                                text = "લાઇન",
+                                color = RoyalNavy,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 42.dp, minHeight = 48.dp)
+                            .clickable(onClick = onOpenNotes),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            color = AmberGold,
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            Text(
+                                text = "નોંધ",
+                                color = SlateText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(onClick = onLogout)
+                        .testTag("logout_button"),
+                    contentAlignment = Alignment.CenterEnd
                 ) {
-                    Text(
-                        text = "બહાર",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+                    Surface(
+                        color = CrimsonRed,
+                        shape = RoundedCornerShape(8.dp),
+                        shadowElevation = 2.dp
+                    ) {
+                        Text(
+                            text = "બહાર",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
                 }
             }
         }

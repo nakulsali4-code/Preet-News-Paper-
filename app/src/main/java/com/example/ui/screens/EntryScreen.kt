@@ -106,6 +106,7 @@ fun EntryScreen(
     val hasSocieties = activeLine == AppConstants.LINE_SOCIETY || activeLine == AppConstants.LINE_GOLDEN
 
     var mode by remember { mutableStateOf(EntryMode.NONE) }
+    var showModeBox by remember { mutableStateOf(false) }
     var editId by remember { mutableStateOf<String?>(null) }
     var entryDate by remember { mutableStateOf(BusinessLogic.todayIso()) }
     var toggleAction by remember { mutableStateOf("બંધ") } // "બંધ" or "resume"
@@ -132,6 +133,7 @@ fun EntryScreen(
     // Load editing entry when triggered from Dashboard/History
     LaunchedEffect(state.editingEntry) {
         val e = state.editingEntry ?: return@LaunchedEffect
+        showModeBox = true
         mode = if (e.isStopped) EntryMode.TOGGLE else EntryMode.NEW
         editId = e.entryId
         entryDate = e.entryDate
@@ -175,7 +177,7 @@ fun EntryScreen(
             BusinessLogic.computeHouseStates(db.paperEntries.filter { it.buildingId == selectedBuildingId })
                 .filter { st ->
                     val eligible = if (toggleAction == "બંધ") st.active else st.stopped
-                    eligible.isNotEmpty() && (selectedWing.isBlank() || st.houseNumber.startsWith("$selectedWing-"))
+                    eligible.isNotEmpty() && (selectedWing.isBlank() || BusinessLogic.wingOfHouse(st.houseNumber) == selectedWing.uppercase())
                 }
         }
     }
@@ -209,79 +211,118 @@ fun EntryScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Top 4-button mode bar (exact v32 layout)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // 2-step Paper Entry reveal: single trigger button first, then bordered 4-button box
+        if (!showModeBox && mode == EntryMode.NONE && editId == null) {
+            item {
+                Card(
+                    onClick = { showModeBox = true },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = RoyalNavy),
+                    border = BorderStroke(2.dp, AmberGold),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("entry_reveal_box_button")
                 ) {
-                    ModeButton(
-                        text = "📝 નવી એન્ટ્રી",
-                        selected = mode == EntryMode.NEW,
-                        containerColor = RoyalNavy,
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .testTag("entry_mode_new"),
-                        onClick = {
-                            if (mode == EntryMode.NEW && editId == null) {
-                                mode = EntryMode.NONE
-                            } else {
-                                resetForm()
-                                mode = EntryMode.NEW
-                            }
-                        }
-                    )
-                    ModeButton(
-                        text = "🔄 ચાલુ / બંધ",
-                        selected = mode == EntryMode.TOGGLE,
-                        containerColor = Color(0xFF1E293B),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("entry_mode_toggle"),
-                        onClick = {
-                            if (mode == EntryMode.TOGGLE && editId == null) {
-                                mode = EntryMode.NONE
-                            } else {
-                                resetForm()
-                                toggleAction = "બંધ"
-                                mode = EntryMode.TOGGLE
-                            }
-                        }
-                    )
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp)
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = "📰 પેપર એન્ટ્રી ખોલો",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            }
+        } else {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(2.dp, RoyalNavy.copy(alpha = 0.25f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
-                    ModeButton(
-                        text = "📜 ઇતિહાસ",
-                        selected = mode == EntryMode.HISTORY,
-                        containerColor = AmberGold,
-                        contentColor = SlateText,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("entry_mode_history"),
-                        onClick = {
-                            mode = if (mode == EntryMode.HISTORY) EntryMode.NONE else EntryMode.HISTORY
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ModeButton(
+                                text = "📝 નવી એન્ટ્રી",
+                                selected = mode == EntryMode.NEW,
+                                containerColor = RoyalNavy,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("entry_mode_new"),
+                                onClick = {
+                                    if (mode == EntryMode.NEW && editId == null) {
+                                        mode = EntryMode.NONE
+                                    } else {
+                                        resetForm()
+                                        mode = EntryMode.NEW
+                                    }
+                                }
+                            )
+                            ModeButton(
+                                text = "🔄 ચાલુ / બંધ",
+                                selected = mode == EntryMode.TOGGLE,
+                                containerColor = Color(0xFF1E293B),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("entry_mode_toggle"),
+                                onClick = {
+                                    if (mode == EntryMode.TOGGLE && editId == null) {
+                                        mode = EntryMode.NONE
+                                    } else {
+                                        resetForm()
+                                        toggleAction = "બંધ"
+                                        mode = EntryMode.TOGGLE
+                                    }
+                                }
+                            )
                         }
-                    )
-                    ModeButton(
-                        text = "📷 લાઇન ફોટો",
-                        selected = mode == EntryMode.PHOTO,
-                        containerColor = EmeraldGreen,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("entry_mode_photo"),
-                        onClick = {
-                            mode = if (mode == EntryMode.PHOTO) EntryMode.NONE else EntryMode.PHOTO
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ModeButton(
+                                text = "📜 ઇતિહાસ",
+                                selected = mode == EntryMode.HISTORY,
+                                containerColor = AmberGold,
+                                contentColor = SlateText,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("entry_mode_history"),
+                                onClick = {
+                                    mode = if (mode == EntryMode.HISTORY) EntryMode.NONE else EntryMode.HISTORY
+                                }
+                            )
+                            ModeButton(
+                                text = "📷 લાઇન ફોટો",
+                                selected = mode == EntryMode.PHOTO,
+                                containerColor = EmeraldGreen,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("entry_mode_photo"),
+                                onClick = {
+                                    mode = if (mode == EntryMode.PHOTO) EntryMode.NONE else EntryMode.PHOTO
+                                }
+                            )
                         }
-                    )
+                    }
                 }
             }
         }
-
-        // Initially show only the 4 mode buttons until the user selects one
 
 
         // Entry Form (New OR Stop/Resume)
@@ -705,6 +746,8 @@ fun EntryScreen(
                                         onClick = {
                                             selectedWing = ""
                                             pickedHouseForToggle = ""
+                                            houseInput = ""
+                                            selectedPapers.clear()
                                             showNewWingForm = false
                                             wingExpanded = false
                                         }
@@ -715,6 +758,8 @@ fun EntryScreen(
                                             onClick = {
                                                 selectedWing = w
                                                 pickedHouseForToggle = ""
+                                                houseInput = ""
+                                                selectedPapers.clear()
                                                 showNewWingForm = false
                                                 wingExpanded = false
                                             }

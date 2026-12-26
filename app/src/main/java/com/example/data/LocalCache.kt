@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import org.json.JSONObject
+import java.security.MessageDigest
 
 data class CachedSnapshot(val version: Int, val db: AppDatabase)
 
@@ -33,7 +34,28 @@ class LocalCache(context: Context) {
         }
     }
 
+    private fun hashCredential(userId: String, password: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("preet_v32:$userId:$password".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun saveVerifiedSessionHash(userId: String, password: String) {
+        prefs.edit().putString("auth_hash_$userId", hashCredential(userId, password)).apply()
+    }
+
+    fun matchesVerifiedSessionHash(userId: String, password: String): Boolean {
+        val saved = prefs.getString("auth_hash_$userId", null) ?: return false
+        return MessageDigest.isEqual(
+            saved.toByteArray(Charsets.UTF_8),
+            hashCredential(userId, password).toByteArray(Charsets.UTF_8)
+        )
+    }
+
     fun clear(userId: String) {
-        prefs.edit().remove("cache_$userId").apply()
+        prefs.edit()
+            .remove("cache_$userId")
+            .remove("auth_hash_$userId")
+            .apply()
     }
 }

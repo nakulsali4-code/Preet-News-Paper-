@@ -58,7 +58,8 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.min
 
-private val ChartPlotBorderColor = Color(0xFF94A3B8)
+private val ChartOuterBorderColor = Color(0xFF0F172A)
+private val ChartPlotBorderColor = Color(0xFF64748B)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -115,7 +116,7 @@ fun ReportsScreen(state: AppUiState) {
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.5.dp, ChartPlotBorderColor)
+                border = BorderStroke(2.dp, ChartOuterBorderColor)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Text("📰 લાઇન મુજબ ચાલુ પેપર", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
@@ -128,7 +129,7 @@ fun ReportsScreen(state: AppUiState) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, ChartPlotBorderColor, RoundedCornerShape(8.dp))
+                            .border(1.5.dp, ChartPlotBorderColor, RoundedCornerShape(8.dp))
                             .background(Color(0xFFF8FAFC))
                             .padding(horizontal = 4.dp, vertical = 4.dp)
                     ) {
@@ -219,7 +220,7 @@ fun ReportsScreen(state: AppUiState) {
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.5.dp, ChartPlotBorderColor)
+                border = BorderStroke(2.dp, ChartOuterBorderColor)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Text("🍩 પેપર કેટેગરી", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
@@ -228,7 +229,7 @@ fun ReportsScreen(state: AppUiState) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, ChartPlotBorderColor, RoundedCornerShape(8.dp))
+                            .border(1.5.dp, ChartPlotBorderColor, RoundedCornerShape(8.dp))
                             .background(Color(0xFFF8FAFC))
                             .padding(8.dp)
                     ) {
@@ -352,7 +353,7 @@ fun ReportsScreen(state: AppUiState) {
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.5.dp, ChartPlotBorderColor)
+                    border = BorderStroke(2.dp, ChartOuterBorderColor)
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Row(
@@ -371,7 +372,7 @@ fun ReportsScreen(state: AppUiState) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .border(1.dp, ChartPlotBorderColor, RoundedCornerShape(8.dp))
+                                .border(1.5.dp, ChartPlotBorderColor, RoundedCornerShape(8.dp))
                                 .background(Color(0xFFF8FAFC))
                                 .padding(horizontal = 4.dp, vertical = 4.dp)
                         ) {
@@ -435,7 +436,7 @@ fun ReportsScreen(state: AppUiState) {
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.5.dp, ChartPlotBorderColor)
+                    border = BorderStroke(2.dp, ChartOuterBorderColor)
                 ) {
                     Column(
                         modifier = Modifier.padding(10.dp),
@@ -449,7 +450,7 @@ fun ReportsScreen(state: AppUiState) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .border(1.dp, ChartPlotBorderColor, RoundedCornerShape(8.dp))
+                                .border(1.5.dp, ChartPlotBorderColor, RoundedCornerShape(8.dp))
                                 .background(Color(0xFFF8FAFC))
                                 .padding(8.dp)
                         ) {

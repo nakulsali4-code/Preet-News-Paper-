@@ -65,6 +65,7 @@ import com.example.ui.theme.RoyalNavy
 import com.example.ui.theme.SlateBorder
 import com.example.ui.theme.SlateMuted
 import com.example.ui.theme.SlateText
+import com.example.ui.theme.staffBgColor
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -354,13 +355,31 @@ fun EntryHistorySection(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .padding(end = 8.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = "${e.houseNumber} · ${e.workerName}",
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 12.sp
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = e.houseNumber,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 12.sp
+                                                    )
+                                                    Surface(
+                                                        color = staffBgColor(e.workerName.ifBlank { e.staffId }),
+                                                        shape = RoundedCornerShape(5.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = e.workerName.ifBlank { e.staffId },
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            fontSize = 9.sp,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
                                                 Text(
                                                     text = e.entryDate,
                                                     color = SlateMuted,
@@ -429,7 +448,24 @@ fun EntryHistorySection(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("${e.entryDate} · ${e.workerName}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(e.entryDate, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Surface(
+                                        color = staffBgColor(e.workerName.ifBlank { e.staffId }),
+                                        shape = RoundedCornerShape(5.dp)
+                                    ) {
+                                        Text(
+                                            text = e.workerName.ifBlank { e.staffId },
+                                            color = Color.White,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 9.sp,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
