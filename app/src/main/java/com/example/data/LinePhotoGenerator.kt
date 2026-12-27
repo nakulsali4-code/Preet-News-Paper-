@@ -88,15 +88,23 @@ object LinePhotoGenerator {
             // Building / Society name box directly below PREET NEWS PAPER header
             blocks.add(PhotoBlock.BuildingBox("$prefix$nm"))
 
-            val wings = hs.map { BusinessLogic.wingOfHouse(it.houseNumber) }.distinct().sorted()
+            val isSociety = pl?.type == "society"
+            val wings = hs.map { BusinessLogic.wingOfHouse(it.houseNumber) }
+                .distinct()
+                .sortedWith(BusinessLogic::compareGroupCodes)
             val hasMultipleWings = wings.size > 1 || wings.firstOrNull()?.isNotEmpty() == true
 
             wings.forEachIndexed { wi, w ->
                 val wh = hs.filter { BusinessLogic.wingOfHouse(it.houseNumber) == w }
                 if (hasMultipleWings) {
+                    val bandText = when {
+                        w.isEmpty() -> if (isSociety) "ગલી વગર" else "વિંગ વગર"
+                        isSociety -> BusinessLogic.formatGroupLabel(w, true)
+                        else -> "WING $w"
+                    }
                     blocks.add(
                         PhotoBlock.WingBand(
-                            text = if (w.isNotEmpty()) "WING $w" else "વિંગ વગર",
+                            text = bandText,
                             color = wingPalette[wi % wingPalette.size]
                         )
                     )
@@ -108,11 +116,15 @@ object LinePhotoGenerator {
                         blocks.add(PhotoBlock.HouseRow(h.houseNumber, activePapers, zebra = idx % 2 == 1))
                     }
                 }
-                // Wing subtotal table (only if building has wings)
+                // Wing / Gali subtotal table (only if building/society has wings/galis)
                 if (hasMultipleWings) {
                     val wingItems = activeCategoryCounts(wh)
                     if (wingItems.isNotEmpty()) {
-                        val wLabel = if (w.isNotEmpty()) "WING $w કુલ" else "કુલ"
+                        val wLabel = when {
+                            w.isEmpty() -> "કુલ"
+                            isSociety -> "${BusinessLogic.formatGroupLabel(w, true)} કુલ"
+                            else -> "WING $w કુલ"
+                        }
                         blocks.add(PhotoBlock.Gap(8f))
                         blocks.add(PhotoBlock.TotalTable(wLabel, wingItems, grandStyle = false))
                     }

@@ -45,8 +45,11 @@ data class LedgerMonthRow(
 
 object BusinessLogic {
     private val isoDateRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
-    private val wingHouseRegex = Regex("^([A-Z]+)[-\\s]*(\\d+)")
-    private val wingPrefixRegex = Regex("^([A-Z]+)-")
+    private val wingHouseRegex = Regex("^(?:([A-Z]+\\d*)-|([A-Z]+)[-\\s]*|(\\d+)-)\\s*(\\d+)")
+    private val wingPrefixRegex = Regex("^([A-Z]+\\d*|\\d+)-")
+    private val galiPrefixRegex = Regex("(?:^|(?<=[,;\\s]))(?:ગલી|GALI|LANE|STREET)\\s*-?\\s*(?=\\d)", RegexOption.IGNORE_CASE)
+    private val galiCodeNumRegex = Regex("^G(\\d+[A-Z]?)$")
+    private val alphaNumSplitRegex = Regex("^([A-Z]*)(\\d*)(.*)$")
 
     fun todayIso(): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -122,29 +125,116 @@ object BusinessLogic {
         }
     }
 
+    fun compareGroupCodes(a: String, b: String): Int {
+        val ua = a.trim().uppercase(Locale.US)
+        val ub = b.trim().uppercase(Locale.US)
+        if (ua == ub) return 0
+        val ma = alphaNumSplitRegex.matchEntire(ua)
+        val mb = alphaNumSplitRegex.matchEntire(ub)
+        if (ma != null && mb != null) {
+            val (pa, naStr, ra) = ma.destructured
+            val (pb, nbStr, rb) = mb.destructured
+            if (pa != pb) return pa.compareTo(pb)
+            val na = naStr.toIntOrNull()
+            val nb = nbStr.toIntOrNull()
+            if (na != null && nb != null && na != nb) return na.compareTo(nb)
+            if (naStr != nbStr) return naStr.compareTo(nbStr)
+            if (ra != rb) return ra.compareTo(rb)
+        }
+        return ua.compareTo(ub)
+    }
+
     /**
-     * Exact v13 wing+floor descending house comparator:
-     * A-1102, A-802, A-701, A-501, then B-1001, ...
+     * Wing / Gali + floor descending house comparator:
+     * A-1102, A-802, A-701, then B-1001; or G1-105, G1-101, then G2-102, ..., G10-101.
      */
     fun compareHouseNumbers(a: String, b: String): Int {
         fun parse(s: String): Pair<String, Int> {
             val upper = s.trim().uppercase(Locale.US)
             val m = wingHouseRegex.find(upper)
             return if (m != null) {
-                Pair(m.groupValues[1], m.groupValues[2].toIntOrNull() ?: -1)
+                val grp = m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] }
+                Pair(grp, m.groupValues[4].toIntOrNull() ?: -1)
             } else {
                 Pair(upper, -1)
             }
         }
         val (wa, na) = parse(a)
         val (wb, nb) = parse(b)
-        if (wa != wb) return wa.compareTo(wb)
+        if (wa != wb) return compareGroupCodes(wa, wb)
         return if (na != nb) nb.compareTo(na) else a.compareTo(b)
     }
 
     fun wingOfHouse(houseNumber: String): String {
         val m = wingPrefixRegex.find(houseNumber.trim().uppercase(Locale.US))
         return m?.groupValues?.get(1) ?: ""
+    }
+
+    /**
+     * Normalizes a single wing/gali token. For societies, numeric entries like "1" or "ગલી 1"
+     * become "G1" so saved house numbers ("G1-101") remain unambiguous in Google Sheets.
+     */
+    fun normalizeGroupCode(raw: String, isSociety: Boolean): String {
+        val cleaned = raw.trim()
+            .replace(galiPrefixRegex, "G")
+            .uppercase(Locale.US)
+            .replace(Regex("\\s+"), "")
+            .trim('-')
+        if (cleaned.isEmpty()) return ""
+        return if (isSociety && cleaned.first().isDigit()) "G$cleaned" else cleaned
+    }
+
+    /**
+     * Parses comma/space separated wings or society lane numbers (e.g. "1, 2, 3" or "ગલી 1, ગલી 2").
+     */
+    fun parseGroupList(raw: String, isSociety: Boolean): List<String> {
+        val pre = raw.replace(galiPrefixRegex, "G")
+        return pre.split(Regex("[,;\\s]+"))
+            .map { normalizeGroupCode(it, isSociety) }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
+    /**
+     * Human-readable Gujarati label for a wing or society gali code.
+     */
+    fun formatGroupLabel(code: String, isSociety: Boolean): String {
+        val clean = code.trim().uppercase(Locale.US)
+        if (clean.isEmpty()) return if (isSociety) "ગલી વગર" else "વિંગ વગર"
+        return if (isSociety) {
+            val m = galiCodeNumRegex.matchEntire(clean)
+            if (m != null) "ગલી ${m.groupValues[1]}" else "ગલી $clean"
+        } else {
+            "વિંગ $clean"
+        }
+    }
+
+    /**
+     * Editable compact value shown in Directory text fields (e.g. "G1" -> "1" for societies).
+     */
+    fun formatGroupEditableValue(code: String, isSociety: Boolean): String {
+        val clean = code.trim().uppercase(Locale.US)
+        if (!isSociety) return clean
+        val m = galiCodeNumRegex.matchEntire(clean)
+        return m?.groupValues?.get(1) ?: clean
+    }
+
+    /**
+     * Strips the selected wing/gali prefix from user house input while preserving digits.
+     */
+    fun stripGroupPrefix(houseRaw: String, selectedGroup: String): String {
+        val item = houseRaw.trim().uppercase(Locale.US)
+        val grp = selectedGroup.trim().uppercase(Locale.US)
+        if (grp.isEmpty()) return item
+        val exactPrefix = Regex("^${Regex.escape(grp)}[-\\s]+")
+        if (exactPrefix.containsMatchIn(item)) {
+            return item.replace(exactPrefix, "").trim()
+        }
+        val exactCompact = Regex("^${Regex.escape(grp)}(?=\\d)")
+        if (grp.all { it.isLetter() } && exactCompact.containsMatchIn(item)) {
+            return item.replace(exactCompact, "").trim()
+        }
+        return item
     }
 
     fun computeActiveHouseMap(entries: List<PaperEntry>, asOfDate: String = todayIso()): List<ActiveHousePapers> {

@@ -551,12 +551,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ==================== SOCIETIES, BUILDINGS & WINGS ====================
-    fun addSociety(name: String, lineName: String): Building? {
+    fun addSociety(name: String, lineName: String, galisRaw: String = ""): Building? {
         val clean = name.trim()
         if (clean.isEmpty()) {
             showToast("સોસાયટીનું નામ લખો", isError = true)
             return null
         }
+        val galis = BusinessLogic.parseGroupList(galisRaw, isSociety = true)
         val db = _uiState.value.db
         val existingPlace = db.buildings.firstOrNull {
             it.type == "society" && it.lineName == lineName && it.buildingName.equals(clean, ignoreCase = true)
@@ -572,7 +573,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             lineName = lineName,
             type = "society",
             totalFloors = 1,
-            wings = emptyList()
+            wings = galis
         )
         val socExists = db.societies.any {
             it.societyName.equals(clean, ignoreCase = true) && (it.lineName.isBlank() || it.lineName == lineName)
@@ -584,12 +585,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     societyName = clean,
                     area = "",
                     totalBuildings = 0,
-                    lineName = lineName
+                    lineName = lineName,
+                    wings = galis
                 ),
                 buildings = it.buildings + newPlace
             )
         }
-        showToast("સોસાયટી ઉમેરાઈ: $clean")
+        val galiSuffix = if (galis.isNotEmpty()) {
+            " (${galis.joinToString(", ") { BusinessLogic.formatGroupLabel(it, isSociety = true) }})"
+        } else ""
+        showToast("સોસાયટી ઉમેરાઈ: $clean$galiSuffix")
         return newPlace
     }
 
@@ -615,7 +620,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val wings = if (type == "shop") {
             emptyList()
         } else {
-            wingsRaw.uppercase().split(Regex("[,\\s]+")).filter { it.isNotBlank() }.distinct()
+            BusinessLogic.parseGroupList(wingsRaw, isSociety = type == "society")
         }
         val b = Building(
             buildingId = AppConstants.generateId(),
@@ -626,30 +631,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             wings = wings
         )
         mutateDb { it.copy(buildings = it.buildings + b) }
-        showToast("ઉમેરાયું: $clean${if (wings.isNotEmpty()) " (વિંગ ${wings.joinToString(", ")})" else ""}")
+        val groupLabel = if (type == "society") "ગલી" else "વિંગ"
+        val displayGroups = wings.joinToString(", ") { BusinessLogic.formatGroupEditableValue(it, type == "society") }
+        showToast("ઉમેરાયું: $clean${if (wings.isNotEmpty()) " ($groupLabel $displayGroups)" else ""}")
         return b
     }
 
     fun addWingsToBuilding(buildingId: String, wingsRaw: String) {
-        val newWings = wingsRaw.uppercase().split(Regex("[,\\s]+")).filter { it.isNotBlank() }.distinct()
+        val target = _uiState.value.db.buildings.firstOrNull { it.buildingId == buildingId }
+        val isSociety = target?.type == "society"
+        val newWings = BusinessLogic.parseGroupList(wingsRaw, isSociety = isSociety)
         if (newWings.isEmpty()) {
-            showToast("વિંગનું નામ લખો", isError = true)
+            showToast(if (isSociety) "ગલી નંબર લખો" else "વિંગનું નામ લખો", isError = true)
             return
         }
         mutateDb { db ->
             db.copy(
                 buildings = db.buildings.map { b ->
                     if (b.buildingId == buildingId) {
-                        b.copy(wings = (b.wings + newWings).distinct())
+                        b.copy(wings = (b.wings + newWings).distinct().sortedWith(BusinessLogic::compareGroupCodes))
                     } else b
                 }
             )
         }
-        showToast("વિંગ ઉમેરાઈ: ${newWings.joinToString(", ")}")
+        val display = newWings.joinToString(", ") { BusinessLogic.formatGroupEditableValue(it, isSociety) }
+        showToast(if (isSociety) "ગલી નંબર ઉમેરાઈ: $display" else "વિંગ ઉમેરાઈ: $display")
     }
 
     fun saveWingsForBuilding(buildingId: String, wingsRaw: String) {
-        val newWings = wingsRaw.uppercase().split(Regex("[,\\s]+")).filter { it.isNotBlank() }.distinct()
+        val target = _uiState.value.db.buildings.firstOrNull { it.buildingId == buildingId }
+        val isSociety = target?.type == "society"
+        val newWings = BusinessLogic.parseGroupList(wingsRaw, isSociety = isSociety)
+            .sortedWith(BusinessLogic::compareGroupCodes)
         mutateDb { db ->
             db.copy(
                 buildings = db.buildings.map { b ->
@@ -657,7 +670,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             )
         }
-        showToast("વિંગ સેવ થઈ: ${newWings.joinToString(", ").ifEmpty { "કોઈ નહીં" }}")
+        val display = newWings.joinToString(", ") { BusinessLogic.formatGroupEditableValue(it, isSociety) }
+            .ifEmpty { "કોઈ નહીં" }
+        showToast(if (isSociety) "ગલી નંબર સેવ થઈ: $display" else "વિંગ સેવ થઈ: $display")
     }
 
     fun deleteBuilding(buildingId: String) {
@@ -704,17 +719,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .map { it.trim() }
             .filter { it.isNotBlank() }
 
-        // Strict wing isolation: never silently move a house from one wing into another
-        val selectedWingNorm = wing.trim().uppercase()
+        // Strict wing / gali isolation: never silently move a house from one wing/gali into another
+        val isSociety = building.type == "society"
+        val selectedWingNorm = BusinessLogic.normalizeGroupCode(wing, isSociety = isSociety)
         val cleanHouses = mutableListOf<String>()
         for (item in rawItems) {
             val typedWing = BusinessLogic.wingOfHouse(item)
             if (selectedWingNorm.isNotBlank()) {
                 if (typedWing.isNotBlank() && typedWing != selectedWingNorm) {
-                    showToast("તમે વિંગ $selectedWingNorm પસંદ કરી છે! '$item' બીજી વિંગનું છે.", isError = true)
+                    val selLabel = BusinessLogic.formatGroupLabel(selectedWingNorm, isSociety)
+                    val kindLabel = if (isSociety) "ગલી" else "વિંગ"
+                    showToast("તમે $selLabel પસંદ કરી છે! '$item' બીજી ${kindLabel}નું છે.", isError = true)
                     return false
                 }
-                val digits = item.replace(Regex("^[A-Z]+[-\\s]*"), "").trim()
+                val digits = BusinessLogic.stripGroupPrefix(item, selectedWingNorm)
                 if (digits.isBlank()) {
                     showToast("સાચો મકાન નંબર લખો", isError = true)
                     return false

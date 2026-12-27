@@ -121,7 +121,10 @@ fun DirectoryScreen(
                 }
             } else {
                 items(lineBuildings, key = { it.buildingId }) { b ->
-                    var wingsDraft by remember(b.buildingId, b.wings) { mutableStateOf(b.wings.joinToString(",")) }
+                    val isSociety = b.type == "society"
+                    var wingsDraft by remember(b.buildingId, b.wings) {
+                        mutableStateOf(b.wings.joinToString(",") { BusinessLogic.formatGroupEditableValue(it, isSociety) })
+                    }
                     val activeCount = remember(db.paperEntries, b.buildingId) {
                         BusinessLogic.computeActiveHouseMap(db.paperEntries.filter { it.buildingId == b.buildingId }).size
                     }
@@ -159,7 +162,7 @@ fun DirectoryScreen(
                                     }
                                 }
                             }
-                            if (b.type != "society" && b.type != "shop") {
+                            if (b.type != "shop") {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -168,7 +171,7 @@ fun DirectoryScreen(
                                     OutlinedTextField(
                                         value = wingsDraft,
                                         onValueChange = { wingsDraft = it.uppercase() },
-                                        label = { Text("વિંગ A,B,C") },
+                                        label = { Text(if (isSociety) "ગલી નંબર: 1,2,3" else "વિંગ A,B,C") },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                                         shape = RoundedCornerShape(10.dp),
@@ -180,7 +183,7 @@ fun DirectoryScreen(
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.heightIn(min = 50.dp)
                                     ) {
-                                        Text("વિંગ સેવ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(if (isSociety) "ગલી સેવ" else "વિંગ સેવ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }

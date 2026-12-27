@@ -77,7 +77,7 @@ private enum class EntryMode { NONE, NEW, TOGGLE, HISTORY, PHOTO }
 @Composable
 fun EntryScreen(
     state: AppUiState,
-    onAddSociety: (name: String, line: String) -> Building?,
+    onAddSociety: (name: String, line: String, galisRaw: String) -> Building?,
     onAddBuilding: (name: String, line: String, type: String, wingsRaw: String, floors: Int) -> Building?,
     onAddWings: (buildingId: String, wingsRaw: String) -> Unit,
     onSaveEntries: (
@@ -121,6 +121,7 @@ fun EntryScreen(
     // Inline add forms
     var showNewSocietyForm by remember { mutableStateOf(false) }
     var newSocietyName by remember { mutableStateOf("") }
+    var newSocietyGalis by remember { mutableStateOf("") }
     var showNewBuildingForm by remember { mutableStateOf(false) }
     var newBldgName by remember { mutableStateOf("") }
     var newBldgType by remember { mutableStateOf("building") }
@@ -492,6 +493,7 @@ fun EntryScreen(
                                             pickedHouseForToggle = ""
                                             showNewSocietyForm = false
                                             showNewBuildingForm = false
+                                            showNewWingForm = false
                                             placeMenuExpanded = false
                                         }
                                     )
@@ -560,12 +562,25 @@ fun EntryScreen(
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    OutlinedTextField(
+                                        value = newSocietyGalis,
+                                        onValueChange = { newSocietyGalis = it.uppercase() },
+                                        label = { Text("ગલી નંબર: 1, 2, 3 (હોય તો)") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("entry_new_society_galis")
+                                    )
                                     Button(
                                         onClick = {
-                                            val added = onAddSociety(newSocietyName, activeLine)
+                                            val added = onAddSociety(newSocietyName, activeLine, newSocietyGalis)
                                             if (added != null) {
                                                 selectedBuildingId = added.buildingId
+                                                selectedWing = ""
                                                 newSocietyName = ""
+                                                newSocietyGalis = ""
                                                 showNewSocietyForm = false
                                             }
                                         },
@@ -692,31 +707,37 @@ fun EntryScreen(
                             }
                         }
 
-                        // Wing dropdown (only for non-society, non-shop buildings)
-                        if (currentBuilding != null && currentBuilding.type != "society" && currentBuilding.type != "shop") {
+                        // Wing / Gali dropdown (for buildings AND societies; hidden for shops)
+                        if (currentBuilding != null && currentBuilding.type != "shop") {
+                            val isSociety = currentBuilding.type == "society"
                             var wingExpanded by remember { mutableStateOf(false) }
-                            val wings = currentBuilding.wings
+                            val wings = remember(currentBuilding.wings) {
+                                currentBuilding.wings.sortedWith(BusinessLogic::compareGroupCodes)
+                            }
                             ExposedDropdownMenuBox(
                                 expanded = wingExpanded,
                                 onExpandedChange = { wingExpanded = !wingExpanded }
                             ) {
+                                val emptyPrompt = if (isSociety) "-- ગલી નંબર (હોય તો) --" else "-- વિંગ (હોય તો) --"
+                                val fieldLabel = if (isSociety) "ગલી નંબર" else "વિંગ (Wing)"
                                 OutlinedTextField(
-                                    value = if (selectedWing.isBlank()) "-- વિંગ (હોય તો) --" else "વિંગ $selectedWing",
+                                    value = if (selectedWing.isBlank()) emptyPrompt else BusinessLogic.formatGroupLabel(selectedWing, isSociety),
                                     onValueChange = {},
                                     readOnly = true,
-                                    label = { Text("વિંગ (Wing)") },
+                                    label = { Text(fieldLabel) },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(wingExpanded) },
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                                         .fillMaxWidth()
+                                        .testTag("entry_wing_gali_dropdown")
                                 )
                                 ExposedDropdownMenu(
                                     expanded = wingExpanded,
                                     onDismissRequest = { wingExpanded = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("બધી / વિંગ વગર") },
+                                        text = { Text(if (isSociety) "બધી / ગલી વગર" else "બધી / વિંગ વગર") },
                                         onClick = {
                                             selectedWing = ""
                                             pickedHouseForToggle = ""
@@ -728,7 +749,7 @@ fun EntryScreen(
                                     )
                                     wings.forEach { w ->
                                         DropdownMenuItem(
-                                            text = { Text("વિંગ $w", fontWeight = FontWeight.Bold) },
+                                            text = { Text(BusinessLogic.formatGroupLabel(w, isSociety), fontWeight = FontWeight.Bold) },
                                             onClick = {
                                                 selectedWing = w
                                                 pickedHouseForToggle = ""
@@ -740,7 +761,13 @@ fun EntryScreen(
                                         )
                                     }
                                     DropdownMenuItem(
-                                        text = { Text("➕ નવી વિંગ ઉમેરો", color = RoyalNavy, fontWeight = FontWeight.Bold) },
+                                        text = {
+                                            Text(
+                                                text = if (isSociety) "➕ નવી ગલી નંબર ઉમેરો" else "➕ નવી વિંગ ઉમેરો",
+                                                color = RoyalNavy,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        },
                                         onClick = {
                                             showNewWingForm = true
                                             wingExpanded = false
@@ -758,23 +785,26 @@ fun EntryScreen(
                                     OutlinedTextField(
                                         value = newWingInput,
                                         onValueChange = { newWingInput = it.uppercase() },
-                                        label = { Text("નવી વિંગ: A, B") },
+                                        label = { Text(if (isSociety) "નવી ગલી નંબર: 1, 2, 3" else "નવી વિંગ: A, B") },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                                         shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("entry_new_wing_gali_input")
                                     )
                                     Button(
                                         onClick = {
                                             onAddWings(currentBuilding.buildingId, newWingInput)
-                                            val firstAdded = newWingInput.uppercase()
-                                                .split(Regex("[,\\s]+")).firstOrNull { it.isNotBlank() }.orEmpty()
+                                            val firstAdded = BusinessLogic.parseGroupList(newWingInput, isSociety = isSociety).firstOrNull().orEmpty()
                                             if (firstAdded.isNotBlank()) selectedWing = firstAdded
                                             newWingInput = ""
                                             showNewWingForm = false
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = RoyalNavy),
-                                        modifier = Modifier.heightIn(min = 50.dp)
+                                        modifier = Modifier
+                                            .heightIn(min = 50.dp)
+                                            .testTag("entry_new_wing_gali_save")
                                     ) {
                                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Text("સેવ")
@@ -833,10 +863,18 @@ fun EntryScreen(
                                 )
                             }
                         } else {
+                            val houseLabel = when {
+                                currentBuilding?.type == "society" && selectedWing.isNotBlank() ->
+                                    "મકાન નંબર (${BusinessLogic.formatGroupLabel(selectedWing, true)}: દા.ત. 101, 102) *"
+                                currentBuilding?.type == "society" ->
+                                    "મકાન નંબર (એકથી વધુ: 101, 102, 103) *"
+                                else ->
+                                    "મકાન નંબર (એકથી વધુ: 804, 805, 806) *"
+                            }
                             OutlinedTextField(
                                 value = houseInput,
                                 onValueChange = { houseInput = it.uppercase() },
-                                label = { Text("મકાન નંબર (એકથી વધુ: 804, 805, 806) *") },
+                                label = { Text(houseLabel) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                                 shape = RoundedCornerShape(12.dp),

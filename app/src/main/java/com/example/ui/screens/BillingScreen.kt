@@ -175,12 +175,14 @@ private fun PaymentsBatchSection(
         }
     }
 
+    val selectedIsSociety = lineBuildings.firstOrNull { it.buildingId == selectedBuildingId }?.type == "society"
+
     val wings = remember(db.paperEntries, selectedBuildingId) {
         db.paperEntries.filter { it.buildingId == selectedBuildingId }
             .map { BusinessLogic.wingOfHouse(it.houseNumber) }
             .filter { it.isNotBlank() }
             .distinct()
-            .sorted()
+            .sortedWith(BusinessLogic::compareGroupCodes)
     }
 
     val paymentRows = remember(db, selectedBuildingId, selectedWing) {
@@ -266,11 +268,12 @@ private fun PaymentsBatchSection(
                     expanded = wingExpanded,
                     onExpandedChange = { wingExpanded = !wingExpanded }
                 ) {
+                    val allLabel = if (selectedIsSociety) "બધી ગલી" else "બધી વિંગ"
                     OutlinedTextField(
-                        value = if (selectedWing.isBlank()) "-- બધી વિંગ --" else "વિંગ $selectedWing",
+                        value = if (selectedWing.isBlank()) "-- $allLabel --" else BusinessLogic.formatGroupLabel(selectedWing, selectedIsSociety),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("વિંગ") },
+                        label = { Text(if (selectedIsSociety) "ગલી નંબર" else "વિંગ") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(wingExpanded) },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -282,7 +285,7 @@ private fun PaymentsBatchSection(
                         onDismissRequest = { wingExpanded = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("બધી વિંગ") },
+                            text = { Text(allLabel) },
                             onClick = {
                                 selectedWing = ""
                                 wingExpanded = false
@@ -290,7 +293,7 @@ private fun PaymentsBatchSection(
                         )
                         wings.forEach { w ->
                             DropdownMenuItem(
-                                text = { Text("વિંગ $w", fontWeight = FontWeight.Bold) },
+                                text = { Text(BusinessLogic.formatGroupLabel(w, selectedIsSociety), fontWeight = FontWeight.Bold) },
                                 onClick = {
                                     selectedWing = w
                                     wingExpanded = false

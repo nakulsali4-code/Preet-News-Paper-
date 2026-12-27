@@ -252,8 +252,9 @@ fun EntryHistorySection(
                                         fontSize = 12.sp,
                                         color = EmeraldDark
                                     )
+                                    val isSociety = building.type == "society"
                                     val byWing = activeHouses.groupBy { BusinessLogic.wingOfHouse(it.houseNumber) }
-                                        .toSortedMap()
+                                        .toSortedMap(BusinessLogic::compareGroupCodes)
                                     byWing.forEach { (wing, wHouses) ->
                                         val wKey = "${building.buildingId}|$wing"
                                         val wOpen = expandedWings[wKey] ?: (byWing.size == 1 || q.isNotEmpty())
@@ -272,8 +273,13 @@ fun EntryHistorySection(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
+                                                    val grpText = when {
+                                                        wing.isEmpty() -> "બધા ઘર"
+                                                        isSociety -> BusinessLogic.formatGroupLabel(wing, true)
+                                                        else -> "WING $wing"
+                                                    }
                                                     Text(
-                                                        text = "${if (wing.isNotEmpty()) "WING $wing" else "બધા ઘર"} · ${wHouses.size} ઘર",
+                                                        text = "$grpText · ${wHouses.size} ઘર",
                                                         fontWeight = FontWeight.Bold,
                                                         fontSize = 12.sp,
                                                         color = SlateText
