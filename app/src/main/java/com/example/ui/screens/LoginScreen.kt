@@ -158,8 +158,8 @@ fun LoginScreen(
         PersonalSettingsStore.load(context, selectedAccount.id)
     }
     val lang = personalSettings.language
-    val quotesList = remember(lang) { AppStrings.quotes(lang) }
-    var quoteIndex by remember(lang) { mutableStateOf((0 until quotesList.size).random()) }
+    val quotesList = remember(lang) { AppStrings.quotes(lang).shuffled() }
+    var quoteIndex by remember(lang) { mutableStateOf(0) }
     var quoteOverridden by remember(personalSettings.customQuote) { mutableStateOf(false) }
     val quote = if (personalSettings.customQuote.isNotBlank() && !quoteOverridden) {
         personalSettings.customQuote

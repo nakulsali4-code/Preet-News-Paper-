@@ -402,22 +402,32 @@ fun PreetNewsApp(
 
     val lang = userSettings.language
     val quotesList = remember(lang) { AppStrings.quotes(lang) }
-    var quoteIndex by remember(lang) {
-        mutableIntStateOf((0 until quotesList.size).random())
-    }
+    var quoteDeck by remember(lang) { mutableStateOf(quotesList.shuffled()) }
+    var quoteIndex by remember(lang) { mutableIntStateOf(0) }
     var quoteOverriddenByRefresh by remember(userSettings.customQuote) {
         mutableStateOf(false)
     }
     val nextQuote: () -> Unit = {
-        if (quotesList.size > 1) {
-            quoteIndex = (quoteIndex + 1) % quotesList.size
+        if (quoteDeck.size > 1) {
+            if (quoteIndex + 1 < quoteDeck.size) {
+                quoteIndex += 1
+            } else {
+                val lastShown = quoteDeck.lastOrNull()
+                val reshuffled = quotesList.shuffled().toMutableList()
+                if (lastShown != null && reshuffled.firstOrNull() == lastShown && reshuffled.size > 1) {
+                    val swap = reshuffled.removeAt(0)
+                    reshuffled.add(swap)
+                }
+                quoteDeck = reshuffled
+                quoteIndex = 0
+            }
         }
         quoteOverriddenByRefresh = true
     }
     val dailyQuote = if (userSettings.customQuote.isNotBlank() && !quoteOverriddenByRefresh) {
         userSettings.customQuote
     } else {
-        quotesList[quoteIndex % quotesList.size]
+        quoteDeck[quoteIndex % quoteDeck.size]
     }
 
     val baseDensity = LocalDensity.current
