@@ -55,7 +55,6 @@ data class UserAccount(
     val line: String?
 ) {
     val isOwner: Boolean get() = role == "owner"
-    val canSwitchLines: Boolean get() = id == "STAFF03"
 }
 
 data class Worker(

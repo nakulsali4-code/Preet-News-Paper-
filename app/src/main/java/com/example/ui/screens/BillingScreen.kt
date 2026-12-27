@@ -146,9 +146,9 @@ private fun PaymentsBatchSection(
     onSavePayments: (buildingId: String, date: String, amountsByHouse: Map<String, Double>) -> Unit
 ) {
     val db = state.db
-    val availableLines = remember(state.currentUser, state.selectedOwnerLine) {
+    val availableLines = remember(state.currentUser, state.selectedOwnerLine, state.db.nakulFullAccess) {
         val user = state.currentUser
-        if (user?.canSwitchLines == true) {
+        if (state.canSwitchLines()) {
             listOf(state.selectedOwnerLine ?: AppConstants.LINE_SOCIETY)
         } else {
             listOf(user?.line ?: AppConstants.LINE_GOLDEN)

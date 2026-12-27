@@ -78,9 +78,11 @@ data class AppUiState(
 
     fun canAccessBilling(): Boolean = AppTab.BILLING in allowedTabs()
 
+    fun canSwitchLines(): Boolean = currentUser?.id == "STAFF03" && db.nakulFullAccess
+
     fun activeLine(): String {
         val user = currentUser ?: return AppConstants.LINE_GOLDEN
-        return if (user.canSwitchLines) {
+        return if (canSwitchLines()) {
             selectedOwnerLine ?: AppConstants.LINE_SOCIETY
         } else {
             user.line ?: AppConstants.LINE_GOLDEN
@@ -181,6 +183,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 authUser = userId
                 authPassword = effectivePassword
                 saveLoginMeta(userId, effectivePassword)
+                val canSwitch = account.id == "STAFF03" && cached.db.nakulFullAccess
                 _uiState.update {
                     it.copy(
                         isLoggedIn = true,
@@ -189,8 +192,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         currentUser = account,
                         syncVersion = cached.version,
                         db = cached.db,
-                        showLinePicker = account.canSwitchLines,
-                        selectedOwnerLine = if (account.canSwitchLines) null else account.line,
+                        showLinePicker = canSwitch,
+                        selectedOwnerLine = if (canSwitch) null else account.line,
                         currentTab = AppTab.DASHBOARD
                     )
                 }
@@ -229,6 +232,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         authUser = userId
                         authPassword = effectivePassword
                         saveLoginMeta(userId, effectivePassword)
+                        val canSwitch = account.id == "STAFF03" && cached.db.nakulFullAccess
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
@@ -237,8 +241,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 currentUser = account,
                                 syncVersion = cached.version,
                                 db = cached.db,
-                                showLinePicker = account.canSwitchLines,
-                                selectedOwnerLine = if (account.canSwitchLines) null else account.line,
+                                showLinePicker = canSwitch,
+                                selectedOwnerLine = if (canSwitch) null else account.line,
                                 currentTab = AppTab.DASHBOARD
                             )
                         }
@@ -264,6 +268,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         authUser = userId
                         authPassword = effectivePassword
                         saveLoginMeta(userId, effectivePassword)
+                        val canSwitch = account.id == "STAFF03" && loadedDb.nakulFullAccess
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
@@ -272,8 +277,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 currentUser = account,
                                 syncVersion = version,
                                 db = loadedDb,
-                                showLinePicker = account.canSwitchLines,
-                                selectedOwnerLine = if (account.canSwitchLines) null else account.line,
+                                showLinePicker = canSwitch,
+                                selectedOwnerLine = if (canSwitch) null else account.line,
                                 currentTab = AppTab.DASHBOARD
                             )
                         }
@@ -292,7 +297,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectOwnerLine(line: String) {
-        if (_uiState.value.currentUser?.canSwitchLines != true) return
+        if (!_uiState.value.canSwitchLines()) return
         _uiState.update {
             it.copy(
                 selectedOwnerLine = line,
@@ -417,8 +422,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openLineSwitcher() {
-        if (_uiState.value.currentUser?.canSwitchLines == true) {
+        if (_uiState.value.canSwitchLines()) {
             _uiState.update { it.copy(showLinePicker = true, pendingOwnerLine = null, linePasswordError = "") }
+        } else {
+            showToast("બધી લાઇનમાં જવા સંદીપની પરવાનગી જરૂરી છે", isError = true)
         }
     }
 
@@ -498,12 +505,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             is ApiResult.Success -> {
                 val pulled = res.value.data
                 if (pulled != null) {
+                    val prevState = _uiState.value
+                    val isNakul = prevState.currentUser?.id == "STAFF03"
+                    val wasAllowed = prevState.db.nakulFullAccess
+                    val nowAllowed = pulled.nakulFullAccess
                     cache.save(u, res.value.version, pulled)
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { current ->
+                        val curIsNakul = current.currentUser?.id == "STAFF03"
+                        val canNowSwitch = curIsNakul && pulled.nakulFullAccess
+                        val nextSelectedLine = if (curIsNakul && !canNowSwitch) {
+                            AppConstants.LINE_SOCIETY
+                        } else {
+                            current.selectedOwnerLine
+                        }
+                        val nextShowPicker = if (canNowSwitch) current.showLinePicker else false
+                        val nextAllowedTabs = current.copy(db = pulled).allowedTabs()
+                        val nextTab = if (
+                            current.currentTab !in nextAllowedTabs &&
+                            !(current.currentTab == AppTab.NOTES && current.currentUser?.isOwner == true)
+                        ) {
+                            AppTab.DASHBOARD
+                        } else {
+                            current.currentTab
+                        }
+                        current.copy(
                             db = pulled,
-                            syncVersion = res.value.version
+                            syncVersion = res.value.version,
+                            selectedOwnerLine = nextSelectedLine,
+                            showLinePicker = nextShowPicker,
+                            currentTab = nextTab
                         )
+                    }
+                    if (isNakul && wasAllowed != nowAllowed) {
+                        if (nowAllowed) {
+                            showToast("સંદીપે તમને બધી લાઇનની પરવાનગી આપી છે ✓")
+                        } else {
+                            showToast("બધી લાઇનની પરવાનગી બંધ થઈ — ફક્ત સોસાયટી લાઇન")
+                        }
                     }
                 }
             }
@@ -585,9 +623,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ==================== OWNER PERMISSIONS ====================
     fun toggleNakulFullAccess() {
         if (_uiState.value.currentUser?.isOwner != true) return
-        mutateDb { it.copy(nakulFullAccess = !it.nakulFullAccess) }
+        mutateDb(immediate = true) { it.copy(nakulFullAccess = !it.nakulFullAccess) }
         val enabled = _uiState.value.db.nakulFullAccess
-        showToast("નકુલને બધી પરવાનગી: ${if (enabled) "ચાલુ" else "બંધ"}")
+        showToast(
+            if (enabled) "નકુલને બધી લાઇનની પરવાનગી: ચાલુ ✓"
+            else "નકુલને બધી લાઇનની પરવાનગી: બંધ (ફક્ત સોસાયટી લાઇન)"
+        )
     }
 
     // ==================== SOCIETIES, BUILDINGS & WINGS ====================

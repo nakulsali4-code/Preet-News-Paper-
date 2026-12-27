@@ -598,7 +598,11 @@ fun PreetNewsApp(
                                 },
                                 onResetPassword = { cur ->
                                     viewModel.resetOwnPasswordToDefault(cur)
-                                }
+                                },
+                                nakulFullAccess = state.db.nakulFullAccess,
+                                onToggleNakulFullAccess = if (currentUser.isOwner) {
+                                    viewModel::toggleNakulFullAccess
+                                } else null
                             )
                         } else {
                             when (state.currentTab) {
@@ -660,7 +664,7 @@ fun PreetNewsApp(
                 }
             }
 
-            if (state.showLinePicker) {
+            if (state.showLinePicker && state.canSwitchLines()) {
                 OwnerLinePickerDialog(
                     pendingLine = state.pendingOwnerLine,
                     isVerifying = state.isVerifyingLinePassword,
@@ -792,7 +796,7 @@ private fun AppTopHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                if (state.currentUser?.canSwitchLines == true) {
+                if (state.canSwitchLines()) {
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 42.dp, minHeight = 48.dp)

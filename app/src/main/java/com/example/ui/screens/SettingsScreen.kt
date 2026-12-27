@@ -122,7 +122,9 @@ fun SettingsScreen(
     isFingerprintEnabled: Boolean = false,
     onSetFingerprintEnabled: ((Boolean) -> Boolean)? = null,
     onChangePassword: ((current: String, newPw: String, confirmPw: String) -> Pair<Boolean, String>)? = null,
-    onResetPassword: ((current: String) -> Pair<Boolean, String>)? = null
+    onResetPassword: ((current: String) -> Pair<Boolean, String>)? = null,
+    nakulFullAccess: Boolean = false,
+    onToggleNakulFullAccess: (() -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
 
@@ -263,6 +265,62 @@ fun SettingsScreen(
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+            }
+        }
+
+        // 0. Owner-only permission toggle: allow Nakul into all lines
+        if (user.isOwner && onToggleNakulFullAccess != null) {
+            item {
+                SettingsCard(
+                    icon = Icons.Rounded.AdminPanelSettings,
+                    title = "નકુલને બધી લાઇનની પરવાનગી",
+                    accent = if (nakulFullAccess) EmeraldDark else CrimsonRed
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                color = if (nakulFullAccess) Color(0xFFECFDF5) else Color(0xFFFEF2F2),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (nakulFullAccess) EmeraldGreen.copy(alpha = 0.6f) else CrimsonRed.copy(alpha = 0.5f)
+                                )
+                            ) {
+                                Text(
+                                    text = if (nakulFullAccess) "ચાલુ છે ✓" else "બંધ છે",
+                                    color = if (nakulFullAccess) EmeraldDark else CrimsonRed,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Text(
+                                text = if (nakulFullAccess) {
+                                    "નકુલ હવે સોસાયટી, સિલ્વર અને ગોલ્ડન ત્રણેય લાઇનમાં જઈ શકશે."
+                                } else {
+                                    "નકુલ ફક્ત તેની સોસાયટી લાઇનમાં જ લોગિન કરી શકશે."
+                                },
+                                fontSize = 12.sp,
+                                color = SlateText,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Switch(
+                            checked = nakulFullAccess,
+                            onCheckedChange = { onToggleNakulFullAccess() },
+                            modifier = Modifier.testTag("settings_nakul_access_switch")
+                        )
+                    }
                 }
             }
         }

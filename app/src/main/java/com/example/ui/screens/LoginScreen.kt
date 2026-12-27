@@ -338,14 +338,7 @@ fun LoginScreen(
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
-                                    if (selectedAccount.canSwitchLines) {
-                                        Text(
-                                            text = "બધી લાઇન",
-                                            color = Color.White.copy(alpha = 0.92f),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    } else if (lineGu != null) {
+                                    if (lineGu != null) {
                                         Text(
                                             text = lineGu,
                                             color = Color.White.copy(alpha = 0.92f),
