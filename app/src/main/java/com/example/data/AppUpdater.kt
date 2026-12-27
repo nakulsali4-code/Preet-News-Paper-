@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -138,7 +139,9 @@ object AppUpdater {
         try {
             val req = Request.Builder()
                 .url(apiUrl)
+                .cacheControl(CacheControl.FORCE_NETWORK)
                 .header("Accept", "application/vnd.github+json")
+                .header("Cache-Control", "no-cache")
                 .header("User-Agent", "PreetNewsPaperApp")
                 .build()
 
