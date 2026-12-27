@@ -80,10 +80,10 @@ data class AppUiState(
 
     fun activeLine(): String {
         val user = currentUser ?: return AppConstants.LINE_GOLDEN
-        return if (user.isOwner) {
-            selectedOwnerLine ?: AppConstants.LINE_GOLDEN
+        return if (user.canSwitchLines) {
+            selectedOwnerLine ?: AppConstants.LINE_SOCIETY
         } else {
-            user.line ?: AppConstants.LINE_SOCIETY
+            user.line ?: AppConstants.LINE_GOLDEN
         }
     }
 }
@@ -105,6 +105,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _toasts = MutableSharedFlow<ToastEvent>(extraBufferCapacity = 8)
     val toasts: SharedFlow<ToastEvent> = _toasts.asSharedFlow()
+
+    private val _whatsAppEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val whatsAppEvents: SharedFlow<String> = _whatsAppEvents.asSharedFlow()
 
     fun showToast(message: String, isError: Boolean = false) {
         _toasts.tryEmit(ToastEvent(message, isError))
@@ -186,8 +189,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         currentUser = account,
                         syncVersion = cached.version,
                         db = cached.db,
-                        showLinePicker = account.isOwner,
-                        selectedOwnerLine = if (account.isOwner) null else account.line,
+                        showLinePicker = account.canSwitchLines,
+                        selectedOwnerLine = if (account.canSwitchLines) null else account.line,
                         currentTab = AppTab.DASHBOARD
                     )
                 }
@@ -234,8 +237,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 currentUser = account,
                                 syncVersion = cached.version,
                                 db = cached.db,
-                                showLinePicker = account.isOwner,
-                                selectedOwnerLine = if (account.isOwner) null else account.line,
+                                showLinePicker = account.canSwitchLines,
+                                selectedOwnerLine = if (account.canSwitchLines) null else account.line,
                                 currentTab = AppTab.DASHBOARD
                             )
                         }
@@ -269,8 +272,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 currentUser = account,
                                 syncVersion = version,
                                 db = loadedDb,
-                                showLinePicker = account.isOwner,
-                                selectedOwnerLine = if (account.isOwner) null else account.line,
+                                showLinePicker = account.canSwitchLines,
+                                selectedOwnerLine = if (account.canSwitchLines) null else account.line,
                                 currentTab = AppTab.DASHBOARD
                             )
                         }
@@ -289,23 +292,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectOwnerLine(line: String) {
-        if (line == AppConstants.LINE_GOLDEN) {
-            _uiState.update {
-                it.copy(
-                    selectedOwnerLine = line,
-                    showLinePicker = false,
-                    pendingOwnerLine = null,
-                    linePasswordError = ""
-                )
-            }
-        } else {
-            // Match v27: switching to SILVER / SOCIETY requires owner password re-verification
-            _uiState.update {
-                it.copy(
-                    pendingOwnerLine = line,
-                    linePasswordError = ""
-                )
-            }
+        if (_uiState.value.currentUser?.canSwitchLines != true) return
+        _uiState.update {
+            it.copy(
+                selectedOwnerLine = line,
+                showLinePicker = false,
+                pendingOwnerLine = null,
+                linePasswordError = ""
+            )
         }
     }
 
@@ -423,7 +417,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openLineSwitcher() {
-        if (_uiState.value.currentUser?.isOwner == true) {
+        if (_uiState.value.currentUser?.canSwitchLines == true) {
             _uiState.update { it.copy(showLinePicker = true, pendingOwnerLine = null, linePasswordError = "") }
         }
     }
@@ -807,11 +801,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val currentUser = _uiState.value.currentUser ?: return false
-        val workerObj = db.workers.firstOrNull { it.staffId == currentUser.id }
-            ?: db.workers.firstOrNull { it.lineName == lineName }
-            ?: db.workers.firstOrNull()
-        val staffId = workerObj?.staffId ?: currentUser.id
-        val workerName = workerObj?.workerName ?: currentUser.name
+        val staffId = currentUser.id
+        val workerName = AppConstants.STAFF_NAMES_GU[currentUser.id] ?: currentUser.name
         val today = BusinessLogic.todayIso()
         val statusText = if (isStop) "બંધ" else "ચાલુ"
         val zeroCounts = AppConstants.PAPER_CATEGORIES.associateWith { 0 }
@@ -911,6 +902,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             "${cleanHouses.size} એન્ટ્રી સેવ થઈ ($statusText)"
         }
         showToast(toastMsg)
+        val waText = BusinessLogic.formatBatchWhatsAppText(
+            staffName = workerName,
+            lineName = lineName,
+            buildingName = building.buildingName,
+            buildingType = building.type,
+            houses = cleanHouses,
+            papers = orderedPapers,
+            statusText = statusText,
+            entryDate = entryDate,
+            resumeDate = if (isStop && !resumeDate.isNullOrBlank()) resumeDate else null
+        )
+        _whatsAppEvents.tryEmit(waText)
         return true
     }
 

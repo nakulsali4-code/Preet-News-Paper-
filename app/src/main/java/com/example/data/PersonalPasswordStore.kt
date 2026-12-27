@@ -126,6 +126,10 @@ object PersonalPasswordStore {
         prefs(context).edit().putString(LAST_STAFF_KEY, userId).apply()
     }
 
+    fun clearLastStaffId(context: Context) {
+        prefs(context).edit().remove(LAST_STAFF_KEY).apply()
+    }
+
     fun isFingerprintEnabled(context: Context, userId: String): Boolean {
         val p = prefs(context)
         return p.getBoolean(bioEnabledKey(userId), false) &&

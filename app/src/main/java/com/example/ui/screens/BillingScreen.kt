@@ -148,10 +148,10 @@ private fun PaymentsBatchSection(
     val db = state.db
     val availableLines = remember(state.currentUser, state.selectedOwnerLine) {
         val user = state.currentUser
-        if (user?.isOwner == true) {
-            listOf(state.selectedOwnerLine ?: AppConstants.LINE_GOLDEN)
+        if (user?.canSwitchLines == true) {
+            listOf(state.selectedOwnerLine ?: AppConstants.LINE_SOCIETY)
         } else {
-            listOf(user?.line ?: AppConstants.LINE_SOCIETY)
+            listOf(user?.line ?: AppConstants.LINE_GOLDEN)
         }
     }
 

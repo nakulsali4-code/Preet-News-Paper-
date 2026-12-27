@@ -91,6 +91,8 @@ import com.example.data.AllowedEmailsRepository
 import com.example.data.AppConstants
 import com.example.data.AppUpdater
 import com.example.data.BannerTheme
+import com.example.data.BusinessLogic
+import com.example.data.PersonalPasswordStore
 import com.example.data.PersonalSettingsStore
 import com.example.data.UpdateCheckResult
 import com.example.data.UserSettings
@@ -183,6 +185,12 @@ fun PreetNewsApp(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.whatsAppEvents.collect { msg ->
+            BusinessLogic.openWhatsAppWithText(context, msg)
+        }
     }
 
     LaunchedEffect(updateCheckTick, firebaseUser?.uid) {
@@ -573,6 +581,7 @@ fun PreetNewsApp(
                                 onSwitchGoogleAccount = {
                                     showApprovedEmailsDialog = false
                                     showSettings = false
+                                    PersonalPasswordStore.clearLastStaffId(context)
                                     viewModel.logout()
                                     signOutGoogle(credentialManager, scope) {
                                         firebaseUser = null
@@ -783,7 +792,7 @@ private fun AppTopHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                if (state.currentUser?.isOwner == true) {
+                if (state.currentUser?.canSwitchLines == true) {
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 42.dp, minHeight = 48.dp)
@@ -803,6 +812,8 @@ private fun AppTopHeader(
                             )
                         }
                     }
+                }
+                if (state.currentUser?.isOwner == true) {
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 42.dp, minHeight = 48.dp)

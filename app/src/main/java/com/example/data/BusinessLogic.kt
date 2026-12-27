@@ -1,5 +1,8 @@
 package com.example.data
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -531,6 +534,76 @@ object BusinessLogic {
     fun formatEntryWhatsAppText(e: PaperEntry): String {
         val papers = e.activeOrStoppedPapers().joinToString(", ")
         return "📰 ${e.lineName} · ${e.workerName}\n${e.buildingName} ${e.houseNumber} · $papers ${e.status} · ${e.entryDate}"
+    }
+
+    fun formatBatchWhatsAppText(
+        staffName: String,
+        lineName: String,
+        buildingName: String,
+        buildingType: String,
+        houses: List<String>,
+        papers: List<String>,
+        statusText: String,
+        entryDate: String,
+        resumeDate: String?
+    ): String {
+        val isSociety = buildingType == "society"
+        val placeEmoji = when (buildingType) {
+            "society" -> "🏘️"
+            "shop" -> "🏪"
+            else -> "🏢"
+        }
+        val placeLabel = when (buildingType) {
+            "society" -> "સોસાયટી"
+            "shop" -> "દુકાન"
+            else -> "બિલ્ડિંગ"
+        }
+        val lineGu = AppConstants.LINE_FULL_GU[lineName] ?: lineName
+        val formattedHouses = houses.joinToString(", ") { h ->
+            val grp = wingOfHouse(h)
+            if (isSociety && grp.isNotEmpty()) {
+                "${formatGroupLabel(grp, true)} - ${stripGroupPrefix(h, grp)}"
+            } else h
+        }
+        val paperStr = papers.joinToString(", ")
+        return buildString {
+            appendLine("📰 PREET NEWS PAPER")
+            appendLine("👤 $staffName")
+            appendLine("📍 $lineGu")
+            appendLine("$placeEmoji $placeLabel: $buildingName")
+            appendLine("🏠 મકાન: $formattedHouses")
+            appendLine("🗞️ પેપર: $paperStr · $statusText")
+            append("📅 તારીખ: $entryDate")
+            if (!resumeDate.isNullOrBlank()) {
+                append("\n⏰ ફરી ચાલુ: $resumeDate")
+            }
+        }
+    }
+
+    fun openWhatsAppWithText(context: Context, text: String) {
+        val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
+        for (pkg in packages) {
+            try {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    setPackage(pkg)
+                    putExtra(Intent.EXTRA_TEXT, text)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Try next WhatsApp package or fallback chooser
+            }
+        }
+        val fallback = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        val chooser = Intent.createChooser(fallback, "WhatsApp પર મોકલો").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
     }
 
     fun formatRupees(amount: Double): String {

@@ -106,11 +106,12 @@ fun LoginScreen(
     onOpenUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val defaultAccount = remember {
-        val lastId = PersonalPasswordStore.getLastStaffId(context)
-        AppConstants.STAFF_ACCOUNTS.firstOrNull { it.id == lastId }
+    val savedStaffId = remember { PersonalPasswordStore.getLastStaffId(context) }
+    val defaultAccount = remember(savedStaffId) {
+        AppConstants.STAFF_ACCOUNTS.firstOrNull { it.id == savedStaffId }
             ?: AppConstants.STAFF_ACCOUNTS.first()
     }
+    val hasLockedStaff = savedStaffId != null && AppConstants.STAFF_ACCOUNTS.any { it.id == savedStaffId }
     var selectedAccount by remember { mutableStateOf(defaultAccount) }
     var expanded by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
@@ -312,86 +313,130 @@ fun LoginScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
 
-                        // 3 Staff selector — each staff member has a distinct colored background pill
-                        ExposedDropdownMenuBox(
-                            expanded = expanded,
-                            onExpandedChange = { expanded = !expanded }
-                        ) {
-                            OutlinedTextField(
-                                value = selectedAccount.name,
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text(AppStrings.selectStaffLabel(lang)) },
-                                leadingIcon = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(14.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(staffBgColor(selectedAccount.id))
-                                    )
-                                },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                                shape = RoundedCornerShape(12.dp),
+                        if (hasLockedStaff) {
+                            val pillColor = staffBgColor(selectedAccount.id)
+                            val staffGu = AppConstants.STAFF_NAMES_GU[selectedAccount.id] ?: selectedAccount.name
+                            val lineGu = selectedAccount.line?.let { AppConstants.LINE_SHORT_GU[it] ?: it }
+                            Surface(
+                                color = pillColor,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
-                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                                     .fillMaxWidth()
-                                    .testTag("login_staff_dropdown")
-                            )
-                            ExposedDropdownMenu(
-                                expanded = expanded,
-                                onDismissRequest = { expanded = false }
+                                    .heightIn(min = 54.dp)
+                                    .testTag("login_locked_staff_card")
                             ) {
-                                AppConstants.STAFF_ACCOUNTS.forEach { acc ->
-                                    val pillColor = staffBgColor(acc.id)
-                                    DropdownMenuItem(
-                                        text = {
-                                            Surface(
-                                                color = pillColor,
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Text(
-                                                    text = if (acc.line != null) "${acc.name} · ${acc.line}" else acc.name,
-                                                    color = Color.White,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    fontSize = 13.sp,
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                                )
-                                            }
-                                        },
-                                        onClick = {
-                                            selectedAccount = acc
-                                            expanded = false
-                                        }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "👤 $staffGu",
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.ExtraBold
                                     )
+                                    if (selectedAccount.canSwitchLines) {
+                                        Text(
+                                            text = "બધી લાઇન",
+                                            color = Color.White.copy(alpha = 0.92f),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    } else if (lineGu != null) {
+                                        Text(
+                                            text = lineGu,
+                                            color = Color.White.copy(alpha = 0.92f),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
-                        }
-
-                        // Quick 3-staff color-coded chips for 1-tap selection
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            AppConstants.STAFF_ACCOUNTS.forEach { acc ->
-                                val isSel = acc.id == selectedAccount.id
-                                val bg = staffBgColor(acc.id)
-                                Surface(
-                                    color = if (isSel) bg else bg.copy(alpha = 0.72f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = if (isSel) BorderStroke(2.dp, Color(0xFF0F172A)) else null,
-                                    onClick = { selectedAccount = acc },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = AppConstants.STAFF_NAMES_GU[acc.id] ?: acc.name,
-                                            color = Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.ExtraBold
+                        } else {
+                            // First login on a new device/account: pick own staff ID once
+                            ExposedDropdownMenuBox(
+                                expanded = expanded,
+                                onExpandedChange = { expanded = !expanded }
+                            ) {
+                                OutlinedTextField(
+                                    value = AppConstants.STAFF_NAMES_GU[selectedAccount.id] ?: selectedAccount.name,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text(AppStrings.selectStaffLabel(lang)) },
+                                    leadingIcon = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(staffBgColor(selectedAccount.id))
                                         )
+                                    },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                        .fillMaxWidth()
+                                        .testTag("login_staff_dropdown")
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = expanded,
+                                    onDismissRequest = { expanded = false }
+                                ) {
+                                    AppConstants.STAFF_ACCOUNTS.forEach { acc ->
+                                        val pillColor = staffBgColor(acc.id)
+                                        val labelGu = AppConstants.STAFF_NAMES_GU[acc.id] ?: acc.name
+                                        DropdownMenuItem(
+                                            text = {
+                                                Surface(
+                                                    color = pillColor,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = labelGu,
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 14.sp,
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                selectedAccount = acc
+                                                expanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AppConstants.STAFF_ACCOUNTS.forEach { acc ->
+                                    val isSel = acc.id == selectedAccount.id
+                                    val bg = staffBgColor(acc.id)
+                                    Surface(
+                                        color = if (isSel) bg else bg.copy(alpha = 0.72f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = if (isSel) BorderStroke(2.dp, Color(0xFF0F172A)) else null,
+                                        onClick = { selectedAccount = acc },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = AppConstants.STAFF_NAMES_GU[acc.id] ?: acc.name,
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        }
                                     }
                                 }
                             }

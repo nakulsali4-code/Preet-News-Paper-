@@ -40,7 +40,7 @@ object AppConstants {
     )
 
     val STAFF_ACCOUNTS = listOf(
-        UserAccount("STAFF01", "SANDIP (માલિક)", "owner", null),
+        UserAccount("STAFF01", "SANDIP (માલિક)", "owner", LINE_GOLDEN),
         UserAccount("STAFF02", "PANKAJ", "worker", LINE_SILVER),
         UserAccount("STAFF03", "NAKUL", "worker", LINE_SOCIETY)
     )
@@ -55,6 +55,7 @@ data class UserAccount(
     val line: String?
 ) {
     val isOwner: Boolean get() = role == "owner"
+    val canSwitchLines: Boolean get() = id == "STAFF03"
 }
 
 data class Worker(
