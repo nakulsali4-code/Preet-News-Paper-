@@ -41,7 +41,7 @@ object LinePhotoGenerator {
     private sealed class PhotoBlock(val height: Float) {
         data class BuildingBox(val name: String) : PhotoBlock(66f)
         data class WingBand(val text: String, val color: Int) : PhotoBlock(46f)
-        object HouseTableHeader : PhotoBlock(42f)
+        data class HouseTableHeader(val firstColLabel: String = "મકાન નં.") : PhotoBlock(42f)
         data class HouseRow(val house: String, val papers: List<String>, val zebra: Boolean) : PhotoBlock(46f)
         data class TotalTable(val title: String, val items: List<Pair<String, Int>>, val grandStyle: Boolean) :
             PhotoBlock(if (grandStyle) 134f else 116f)
@@ -73,14 +73,13 @@ object LinePhotoGenerator {
         val entries = db.paperEntries.filter {
             it.lineName == lineName && (targetBuildingId == null || it.buildingId == targetBuildingId)
         }
-        val societyIds = db.buildings.filter { it.type == "society" }.map { it.buildingId }.toSet()
-        val activeAll = BusinessLogic.computeActiveHouseMap(entries, preserveOrderBuildingIds = societyIds)
+        val preserveIds = BusinessLogic.preserveOrderBuildingIds(db)
+        val activeAll = BusinessLogic.computeActiveHouseMap(entries, preserveOrderBuildingIds = preserveIds)
 
         val blocks = mutableListOf<PhotoBlock>()
-        val bldgIds = activeAll.map { it.buildingId }.distinct().sortedBy { bid ->
-            (db.buildings.firstOrNull { it.buildingId == bid }?.buildingName
-                ?: activeAll.firstOrNull { it.buildingId == bid }?.buildingName.orEmpty()).lowercase()
-        }
+        // Exact line order: first-entered place appears first (Building -> Society -> Shop in exact entered sequence)
+        val bldgIds = BusinessLogic.orderedPlaceIdsForLine(db, entries)
+            .filter { bid -> activeAll.any { it.buildingId == bid } }
 
         for (bid in bldgIds) {
             val hs = activeAll.filter { it.buildingId == bid }
@@ -91,60 +90,101 @@ object LinePhotoGenerator {
                 "shop" -> "દુકાન: "
                 else -> "બિલ્ડિંગ: "
             }
-            // Building / Society name box directly below PREET NEWS PAPER header
+            // Building / Society / Shop name box directly below PREET NEWS PAPER header
             blocks.add(PhotoBlock.BuildingBox("$prefix$nm"))
 
             val isSociety = pl?.type == "society"
-            val wings = hs.map { BusinessLogic.wingOfHouse(it.houseNumber) }
-                .distinct()
-                .let { list -> if (isSociety) list else list.sortedWith(BusinessLogic::compareGroupCodes) }
-            val hasMultipleWings = wings.size > 1 || wings.firstOrNull()?.isNotEmpty() == true
-
-            wings.forEachIndexed { wi, w ->
-                val wh = hs.filter { BusinessLogic.wingOfHouse(it.houseNumber) == w }
-                if (hasMultipleWings) {
-                    val bandText = when {
-                        w.isEmpty() -> if (isSociety) "ગલી વગર" else "વિંગ વગર"
-                        isSociety -> BusinessLogic.formatGroupLabel(w, true)
-                        else -> "WING $w"
+            val isShop = pl?.type == "shop"
+            val houseGroups = hs.map { BusinessLogic.wingOfHouse(it.houseNumber) }
+            val contiguousByGroup = run {
+                val seen = mutableSetOf<String>()
+                var prev: String? = null
+                var ok = true
+                for (g in houseGroups) {
+                    if (g != prev) {
+                        if (g in seen) { ok = false; break }
+                        seen.add(g)
+                        prev = g
                     }
-                    blocks.add(
-                        PhotoBlock.WingBand(
-                            text = bandText,
-                            color = wingPalette[wi % wingPalette.size]
-                        )
-                    )
                 }
-                blocks.add(PhotoBlock.HouseTableHeader)
-                wh.forEachIndexed { idx, h ->
+                ok
+            }
+
+            if (isShop) {
+                blocks.add(PhotoBlock.HouseTableHeader("દુકાનનું નામ"))
+                hs.forEachIndexed { idx, h ->
                     val activePapers = h.papers.filter { it in AppConstants.PAPER_CATEGORIES }
                     if (activePapers.isNotEmpty()) {
-                        val displayHouse = if (isSociety && w.isNotEmpty()) {
-                            val numPart = BusinessLogic.stripGroupPrefix(h.houseNumber, w)
-                            "${BusinessLogic.formatGroupLabel(w, true)} - $numPart"
-                        } else {
-                            h.houseNumber
-                        }
-                        blocks.add(PhotoBlock.HouseRow(displayHouse, activePapers, zebra = idx % 2 == 1))
-                    }
-                }
-                // Wing / Gali subtotal table (only if building/society has wings/galis)
-                if (hasMultipleWings) {
-                    val wingItems = activeCategoryCounts(wh)
-                    if (wingItems.isNotEmpty()) {
-                        val wLabel = when {
-                            w.isEmpty() -> "કુલ"
-                            isSociety -> "${BusinessLogic.formatGroupLabel(w, true)} કુલ"
-                            else -> "WING $w કુલ"
-                        }
-                        blocks.add(PhotoBlock.Gap(8f))
-                        blocks.add(PhotoBlock.TotalTable(wLabel, wingItems, grandStyle = false))
+                        blocks.add(PhotoBlock.HouseRow(h.houseNumber.ifBlank { nm }, activePapers, zebra = idx % 2 == 1))
                     }
                 }
                 blocks.add(PhotoBlock.Gap(10f))
+            } else if (isSociety && !contiguousByGroup) {
+                // Interleaved gali entries: keep exact entered sequence without regrouping
+                blocks.add(PhotoBlock.HouseTableHeader())
+                hs.forEachIndexed { idx, h ->
+                    val activePapers = h.papers.filter { it in AppConstants.PAPER_CATEGORIES }
+                    if (activePapers.isNotEmpty()) {
+                        val w = BusinessLogic.wingOfHouse(h.houseNumber)
+                        val displayHouse = if (w.isNotEmpty()) {
+                            "${BusinessLogic.formatGroupLabel(w, true)} - ${BusinessLogic.stripGroupPrefix(h.houseNumber, w)}"
+                        } else h.houseNumber
+                        blocks.add(PhotoBlock.HouseRow(displayHouse, activePapers, zebra = idx % 2 == 1))
+                    }
+                }
+                blocks.add(PhotoBlock.Gap(10f))
+            } else {
+                val wings = houseGroups
+                    .distinct()
+                    .let { list -> if (isSociety) list else list.sortedWith(BusinessLogic::compareGroupCodes) }
+                val hasMultipleWings = wings.size > 1 || wings.firstOrNull()?.isNotEmpty() == true
+
+                wings.forEachIndexed { wi, w ->
+                    val wh = hs.filter { BusinessLogic.wingOfHouse(it.houseNumber) == w }
+                    if (hasMultipleWings) {
+                        val bandText = when {
+                            w.isEmpty() -> if (isSociety) "ગલી વગર" else "વિંગ વગર"
+                            isSociety -> BusinessLogic.formatGroupLabel(w, true)
+                            else -> "WING $w"
+                        }
+                        blocks.add(
+                            PhotoBlock.WingBand(
+                                text = bandText,
+                                color = wingPalette[wi % wingPalette.size]
+                            )
+                        )
+                    }
+                    blocks.add(PhotoBlock.HouseTableHeader())
+                    wh.forEachIndexed { idx, h ->
+                        val activePapers = h.papers.filter { it in AppConstants.PAPER_CATEGORIES }
+                        if (activePapers.isNotEmpty()) {
+                            val displayHouse = if (isSociety && w.isNotEmpty()) {
+                                val numPart = BusinessLogic.stripGroupPrefix(h.houseNumber, w)
+                                "${BusinessLogic.formatGroupLabel(w, true)} - $numPart"
+                            } else {
+                                h.houseNumber
+                            }
+                            blocks.add(PhotoBlock.HouseRow(displayHouse, activePapers, zebra = idx % 2 == 1))
+                        }
+                    }
+                    // Wing / Gali subtotal table (only if building/society has wings/galis)
+                    if (hasMultipleWings) {
+                        val wingItems = activeCategoryCounts(wh)
+                        if (wingItems.isNotEmpty()) {
+                            val wLabel = when {
+                                w.isEmpty() -> "કુલ"
+                                isSociety -> "${BusinessLogic.formatGroupLabel(w, true)} કુલ"
+                                else -> "WING $w કુલ"
+                            }
+                            blocks.add(PhotoBlock.Gap(8f))
+                            blocks.add(PhotoBlock.TotalTable(wLabel, wingItems, grandStyle = false))
+                        }
+                    }
+                    blocks.add(PhotoBlock.Gap(10f))
+                }
             }
 
-            // Building Total Table (at the end of each building/society)
+            // Building Total Table (at the end of each building/society/shop)
             val bldgItems = activeCategoryCounts(hs)
             if (bldgItems.isNotEmpty()) {
                 blocks.add(PhotoBlock.TotalTable("કુલ ($nm)", bldgItems, grandStyle = (targetBuildingId != null)))
@@ -258,7 +298,7 @@ object LinePhotoGenerator {
                     paint.textSize = 22f
                     paint.typeface = boldFont
                     val headerBase = centeredBaseline(y, b.height, paint)
-                    canvas.drawText("મકાન નં.", pad + 18f, headerBase, paint)
+                    canvas.drawText(b.firstColLabel, pad + 18f, headerBase, paint)
                     canvas.drawText("પેપર કેટેગરી", pad + houseColW + 18f, headerBase, paint)
                 }
 

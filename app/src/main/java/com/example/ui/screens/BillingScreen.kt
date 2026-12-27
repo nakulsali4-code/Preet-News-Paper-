@@ -163,9 +163,11 @@ private fun PaymentsBatchSection(
     val receiveInputs = remember { mutableStateMapOf<String, String>() }
 
     val lineBuildings = remember(db.buildings, db.paperEntries, selectedLine) {
+        val lineEntries = db.paperEntries.filter { it.lineName == selectedLine }
+        val orderIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
         db.buildings.filter { b ->
-            b.lineName == selectedLine && db.paperEntries.any { it.buildingId == b.buildingId }
-        }.sortedBy { it.buildingName.lowercase() }
+            b.lineName == selectedLine && lineEntries.any { it.buildingId == b.buildingId }
+        }.sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
     }
 
     LaunchedEffect(lineBuildings) {
@@ -495,7 +497,11 @@ private fun MonthlyBillsTreeSection(
 
         // Collapsible Tree: Line -> Building -> Wing
         lines.forEach { line ->
-            val places = db.buildings.filter { it.lineName == line }.sortedBy { it.buildingName.lowercase() }
+            val lineEntries = db.paperEntries.filter { it.lineName == line }
+            val orderIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
+            val places = db.buildings
+                .filter { it.lineName == line }
+                .sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
             val lineBalance = places.sumOf { b ->
                 val houses = (db.monthlyBills.filter { it.buildingId == b.buildingId }.map { it.houseNumber } +
                     db.customerPayments.filter { it.buildingId == b.buildingId }.map { it.houseNumber }).distinct()
@@ -533,7 +539,13 @@ private fun MonthlyBillsTreeSection(
                             places.forEach { b ->
                                 val bBills = db.monthlyBills.filter { it.buildingId == b.buildingId }
                                 if (bBills.isEmpty()) return@forEach
-                                val houses = bBills.map { it.houseNumber }.distinct().sortedWith(BusinessLogic::compareHouseNumbers)
+                                val rawHouses = bBills.map { it.houseNumber }.distinct()
+                                val houses = if (b.type == "building") {
+                                    rawHouses.sortedWith(BusinessLogic::compareHouseNumbers)
+                                } else {
+                                    val entryOrder = db.paperEntries.filter { it.buildingId == b.buildingId }.asReversed().map { it.houseNumber }
+                                    (entryOrder.filter { it in rawHouses } + rawHouses.filter { it !in entryOrder }).distinct()
+                                }
                                 val bKey = "bill_B_${b.buildingId}"
                                 val bOpen = expandedKeys[bKey] == true
                                 val bTotal = bBills.sumOf { it.totalBill }
@@ -680,7 +692,11 @@ private fun LedgerTreeSection(state: AppUiState) {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         lines.forEach { line ->
-            val places = db.buildings.filter { it.lineName == line }.sortedBy { it.buildingName.lowercase() }
+            val lineEntries = db.paperEntries.filter { it.lineName == line }
+            val orderIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
+            val places = db.buildings
+                .filter { it.lineName == line }
+                .sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
             val lineBalance = places.sumOf { b ->
                 val houses = (db.monthlyBills.filter { it.buildingId == b.buildingId }.map { it.houseNumber } +
                     db.customerPayments.filter { it.buildingId == b.buildingId }.map { it.houseNumber }).distinct()
@@ -716,10 +732,15 @@ private fun LedgerTreeSection(state: AppUiState) {
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             places.forEach { b ->
-                                val houses = (db.monthlyBills.filter { it.buildingId == b.buildingId }.map { it.houseNumber } +
+                                val rawHouses = (db.monthlyBills.filter { it.buildingId == b.buildingId }.map { it.houseNumber } +
                                     db.customerPayments.filter { it.buildingId == b.buildingId }.map { it.houseNumber })
                                     .distinct()
-                                    .sortedWith(BusinessLogic::compareHouseNumbers)
+                                val houses = if (b.type == "building") {
+                                    rawHouses.sortedWith(BusinessLogic::compareHouseNumbers)
+                                } else {
+                                    val entryOrder = db.paperEntries.filter { it.buildingId == b.buildingId }.asReversed().map { it.houseNumber }
+                                    (entryOrder.filter { it in rawHouses } + rawHouses.filter { it !in entryOrder }).distinct()
+                                }
                                 if (houses.isEmpty()) return@forEach
                                 val bBal = houses.sumOf { h ->
                                     BusinessLogic.computeHouseLedger(db, b.buildingId, h).lastOrNull()?.currentBalance?.coerceAtLeast(0.0) ?: 0.0

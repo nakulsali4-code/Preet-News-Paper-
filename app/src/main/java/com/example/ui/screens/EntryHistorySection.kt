@@ -91,10 +91,12 @@ fun EntryHistorySection(
     // Only show buildings / societies / shops that actually have entries on this line
     val buildingsWithEntries = remember(db.buildings, db.paperEntries, line, searchQuery) {
         val q = searchQuery.trim().lowercase()
+        val lineEntries = db.paperEntries.filter { it.lineName == line }
+        val orderIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
         db.buildings
             .filter { b ->
                 if (b.lineName != line) return@filter false
-                val bEntries = db.paperEntries.filter { it.buildingId == b.buildingId }
+                val bEntries = lineEntries.filter { it.buildingId == b.buildingId }
                 if (bEntries.isEmpty()) return@filter false
                 if (q.isEmpty()) true
                 else {
@@ -103,7 +105,7 @@ fun EntryHistorySection(
                     }
                 }
             }
-            .sortedWith(compareBy({ it.type }, { it.buildingName.lowercase() }))
+            .sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
     }
 
     fun shareText(text: String) {
@@ -182,10 +184,11 @@ fun EntryHistorySection(
                         .sortedByDescending { it.createdAt.ifBlank { it.entryDate } }
                 }
                 val isSoc = building.type == "society"
-                val activeHouses = remember(bEntries, isSoc) {
+                val preserveOrder = building.type != "building"
+                val activeHouses = remember(bEntries, preserveOrder) {
                     BusinessLogic.computeActiveHouseMap(
                         entries = bEntries,
-                        preserveOrderBuildingIds = if (isSoc) setOf(building.buildingId) else emptySet()
+                        preserveOrderBuildingIds = if (preserveOrder) setOf(building.buildingId) else emptySet()
                     )
                 }
                 val q = searchQuery.trim().lowercase()
@@ -257,8 +260,9 @@ fun EntryHistorySection(
                                         color = EmeraldDark
                                     )
                                     val isSociety = building.type == "society"
+                                    val isShop = building.type == "shop"
                                     val grouped = activeHouses.groupBy { BusinessLogic.wingOfHouse(it.houseNumber) }
-                                    val byWing = if (isSociety) {
+                                    val byWing = if (isSociety || isShop) {
                                         grouped
                                     } else {
                                         grouped.toSortedMap(BusinessLogic::compareGroupCodes)
@@ -282,6 +286,7 @@ fun EntryHistorySection(
                                                     horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
                                                     val grpText = when {
+                                                        isShop -> "દુકાન"
                                                         wing.isEmpty() -> "બધા ઘર"
                                                         isSociety -> BusinessLogic.formatGroupLabel(wing, true)
                                                         else -> "WING $wing"

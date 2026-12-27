@@ -240,6 +240,19 @@ object BusinessLogic {
         return item
     }
 
+    fun preserveOrderBuildingIds(db: AppDatabase): Set<String> =
+        db.buildings.filter { it.type != "building" }.map { it.buildingId }.toSet()
+
+    /**
+     * Returns place IDs ordered by exact first entry order (oldest-to-newest replay),
+     * followed by any places that have no entries yet in their insertion order.
+     */
+    fun orderedPlaceIdsForLine(db: AppDatabase, lineEntries: List<PaperEntry>): List<String> {
+        val fromEntries = lineEntries.asReversed().map { it.buildingId }.distinct()
+        val fromBuildings = db.buildings.map { it.buildingId }
+        return (fromEntries + fromBuildings.filter { it !in fromEntries }).distinct()
+    }
+
     fun computeActiveHouseMap(
         entries: List<PaperEntry>,
         asOfDate: String = todayIso(),
@@ -274,12 +287,20 @@ object BusinessLogic {
                 papers = active
             )
         }
-        return if (preserveOrderBuildingIds.isEmpty()) {
-            activeList.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) }
-        } else {
-            val (societyItems, bldgItems) = activeList.partition { it.buildingId in preserveOrderBuildingIds }
-            bldgItems.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) } + societyItems
+        if (preserveOrderBuildingIds.isEmpty()) {
+            return activeList.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) }
         }
+        // Keep exact place order (first seen), sort descending ONLY inside buildings
+        val ordered = mutableListOf<ActiveHousePapers>()
+        val byBuilding = activeList.groupBy { it.buildingId }
+        for ((bid, items) in byBuilding) {
+            if (bid in preserveOrderBuildingIds) {
+                ordered.addAll(items)
+            } else {
+                ordered.addAll(items.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) })
+            }
+        }
+        return ordered
     }
 
     fun computeHouseStates(
@@ -457,15 +478,15 @@ object BusinessLogic {
 
     fun computePaymentRows(db: AppDatabase, buildingId: String, wingFilter: String): List<PaymentRow> {
         if (buildingId.isBlank()) return emptyList()
-        val isSociety = db.buildings.firstOrNull { it.buildingId == buildingId }?.type == "society"
-        val societyIds = if (isSociety) setOf(buildingId) else emptySet()
+        val isBuilding = (db.buildings.firstOrNull { it.buildingId == buildingId }?.type ?: "building") == "building"
+        val preserveIds = if (isBuilding) emptySet() else setOf(buildingId)
         val entries = db.paperEntries.filter { it.buildingId == buildingId }
-        val activeMap = computeActiveHouseMap(entries, preserveOrderBuildingIds = societyIds).associateBy { it.houseNumber }
+        val activeMap = computeActiveHouseMap(entries, preserveOrderBuildingIds = preserveIds).associateBy { it.houseNumber }
         val entryOrder = entries.asReversed().map { it.houseNumber }
         val rawHouses = (entryOrder + db.monthlyBills.filter { it.buildingId == buildingId }.map { it.houseNumber })
             .distinct()
             .filter { wingFilter.isBlank() || wingOfHouse(it) == wingFilter.uppercase() }
-        val houses = if (isSociety) rawHouses else rawHouses.sortedWith(::compareHouseNumbers)
+        val houses = if (isBuilding) rawHouses.sortedWith(::compareHouseNumbers) else rawHouses
 
         return houses.mapNotNull { h ->
             val bills = db.monthlyBills
@@ -571,7 +592,9 @@ object BusinessLogic {
             appendLine("👤 $staffName")
             appendLine("📍 $lineGu")
             appendLine("$placeEmoji $placeLabel: $buildingName")
-            appendLine("🏠 મકાન: $formattedHouses")
+            if (buildingType != "shop") {
+                appendLine("🏠 મકાન: $formattedHouses")
+            }
             appendLine("🗞️ પેપર: $paperStr · $statusText")
             append("📅 તારીખ: $entryDate")
             if (!resumeDate.isNullOrBlank()) {

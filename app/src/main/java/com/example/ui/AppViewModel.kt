@@ -800,35 +800,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .map { it.trim() }
             .filter { it.isNotBlank() }
 
-        // Strict wing / gali isolation: never silently move a house from one wing/gali into another
         val isSociety = building.type == "society"
-        val selectedWingNorm = BusinessLogic.normalizeGroupCode(wing, isSociety = isSociety)
+        val isShop = building.type == "shop"
+        val isBuilding = building.type == "building"
+        val selectedWingNorm = if (isShop) "" else BusinessLogic.normalizeGroupCode(wing, isSociety = isSociety)
         val cleanHouses = mutableListOf<String>()
-        for (item in rawItems) {
-            val typedWing = BusinessLogic.wingOfHouse(item)
-            if (selectedWingNorm.isNotBlank()) {
-                if (typedWing.isNotBlank() && typedWing != selectedWingNorm) {
-                    val selLabel = BusinessLogic.formatGroupLabel(selectedWingNorm, isSociety)
-                    val kindLabel = if (isSociety) "ગલી" else "વિંગ"
-                    showToast("તમે $selLabel પસંદ કરી છે! '$item' બીજી ${kindLabel}નું છે.", isError = true)
-                    return false
+        if (isShop) {
+            // For shops, use the shop name itself when no separate house/branch is provided
+            val shopEntryNames = if (rawItems.isNotEmpty()) rawItems else listOf(building.buildingName.trim())
+            cleanHouses.addAll(shopEntryNames.filter { it.isNotBlank() })
+        } else {
+            for (item in rawItems) {
+                val typedWing = BusinessLogic.wingOfHouse(item)
+                if (selectedWingNorm.isNotBlank()) {
+                    if (typedWing.isNotBlank() && typedWing != selectedWingNorm) {
+                        val selLabel = BusinessLogic.formatGroupLabel(selectedWingNorm, isSociety)
+                        val kindLabel = if (isSociety) "ગલી" else "વિંગ"
+                        showToast("તમે $selLabel પસંદ કરી છે! '$item' બીજી ${kindLabel}નું છે.", isError = true)
+                        return false
+                    }
+                    val digits = BusinessLogic.stripGroupPrefix(item, selectedWingNorm)
+                    if (digits.isBlank()) {
+                        showToast("સાચો મકાન નંબર લખો", isError = true)
+                        return false
+                    }
+                    cleanHouses.add("$selectedWingNorm-$digits")
+                } else {
+                    cleanHouses.add(item)
                 }
-                val digits = BusinessLogic.stripGroupPrefix(item, selectedWingNorm)
-                if (digits.isBlank()) {
-                    showToast("સાચો મકાન નંબર લખો", isError = true)
-                    return false
-                }
-                cleanHouses.add("$selectedWingNorm-$digits")
-            } else {
-                cleanHouses.add(item)
             }
         }
-        if (!isSociety) {
+        // Only buildings sort houses descending; society and shop preserve exact entered order
+        if (isBuilding) {
             cleanHouses.sortWith(BusinessLogic::compareHouseNumbers)
         }
 
         if (cleanHouses.isEmpty()) {
-            showToast("મકાન નંબર લખો", isError = true)
+            showToast(if (isShop) "દુકાનનું નામ લખો" else "મકાન નંબર લખો", isError = true)
             return false
         }
         val orderedPapers = AppConstants.PAPER_CATEGORIES.filter { it in selectedPapers }
@@ -928,8 +936,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 list
             } else {
-                // Reverse society batch on prepend so replay (index DESC) preserves exact typed order
-                val toPrepend = if (isSociety) finalizedRecords.asReversed() else finalizedRecords
+                // Reverse non-building batches on prepend so replay (index DESC) preserves exact typed order
+                val toPrepend = if (!isBuilding) finalizedRecords.asReversed() else finalizedRecords
                 toPrepend + currentDb.paperEntries
             }
 

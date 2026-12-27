@@ -60,8 +60,12 @@ fun LinePhotoSection(
 ) {
     val context = LocalContext.current
     val line = state.activeLine()
-    val places = remember(state.db.buildings, line) {
-        state.db.buildings.filter { it.lineName == line }.sortedBy { it.buildingName.lowercase() }
+    val places = remember(state.db.buildings, state.db.paperEntries, line) {
+        val lineEntries = state.db.paperEntries.filter { it.lineName == line }
+        val orderIds = BusinessLogic.orderedPlaceIdsForLine(state.db, lineEntries)
+        state.db.buildings
+            .filter { it.lineName == line }
+            .sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
     }
 
     var targetBuildingId by remember { mutableStateOf<String?>(null) } // null = full line

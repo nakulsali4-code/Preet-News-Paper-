@@ -106,9 +106,9 @@ fun EntryScreen(
 ) {
     val db = state.db
     val activeLine = state.activeLine()
-    val hasSocieties = activeLine == AppConstants.LINE_SOCIETY || activeLine == AppConstants.LINE_GOLDEN
 
     var mode by remember { mutableStateOf(EntryMode.NONE) }
+    var entryPlaceType by remember { mutableStateOf("building") } // "society", "building", "shop"
     var editId by remember { mutableStateOf<String?>(null) }
     var entryDate by remember { mutableStateOf(BusinessLogic.todayIso()) }
     var toggleAction by remember { mutableStateOf("બંધ") } // "બંધ" or "resume"
@@ -142,6 +142,7 @@ fun EntryScreen(
         toggleAction = if (e.isStopped) "બંધ" else "resume"
         resumeDate = ""
         selectedBuildingId = e.buildingId
+        entryPlaceType = db.buildings.firstOrNull { it.buildingId == e.buildingId }?.type ?: "building"
         selectedWing = ""
         houseInput = e.houseNumber
         pickedHouseForToggle = e.houseNumber
@@ -155,15 +156,22 @@ fun EntryScreen(
         showNewWingForm = false
     }
 
-    val linePlaces = remember(db.buildings, db.paperEntries, activeLine, mode) {
+    val linePlacesAll = remember(db.buildings, db.paperEntries, activeLine, mode) {
         val all = db.buildings.filter { it.lineName == activeLine }
-        val filtered = if (mode == EntryMode.TOGGLE) {
-            all.filter { b -> db.paperEntries.any { it.buildingId == b.buildingId } }
-        } else all
-        filtered.sortedWith(compareBy({ it.type }, { it.buildingName.lowercase() }))
+        if (mode == EntryMode.TOGGLE) {
+            val lineEntries = db.paperEntries.filter { it.lineName == activeLine }
+            val orderIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
+            all.filter { b -> lineEntries.any { it.buildingId == b.buildingId } }
+                .sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
+        } else all // Preserve exact insertion order
     }
 
-    LaunchedEffect(linePlaces, mode) {
+    val linePlaces = remember(linePlacesAll, mode, entryPlaceType) {
+        if (mode == EntryMode.NEW) linePlacesAll.filter { it.type == entryPlaceType }
+        else linePlacesAll
+    }
+
+    LaunchedEffect(linePlaces, mode, entryPlaceType) {
         if (selectedBuildingId.isBlank() || linePlaces.none { it.buildingId == selectedBuildingId }) {
             selectedBuildingId = linePlaces.firstOrNull()?.buildingId.orEmpty()
         }
@@ -176,10 +184,10 @@ fun EntryScreen(
     val availableHousesForToggle = remember(db.paperEntries, selectedBuildingId, selectedWing, toggleAction, mode, currentBuilding) {
         if (mode != EntryMode.TOGGLE || selectedBuildingId.isBlank()) emptyList()
         else {
-            val isSoc = currentBuilding?.type == "society"
+            val preserveOrder = currentBuilding?.type != "building"
             BusinessLogic.computeHouseStates(
                 entries = db.paperEntries.filter { it.buildingId == selectedBuildingId },
-                preserveOrder = isSoc
+                preserveOrder = preserveOrder
             )
                 .filter { st ->
                     val eligible = if (toggleAction == "બંધ") st.active else st.stopped
@@ -378,13 +386,18 @@ fun EntryScreen(
                             Button(
                                 onClick = {
                                     val isStop = mode == EntryMode.TOGGLE && toggleAction == "બંધ"
-                                    val finalHouse = if (mode == EntryMode.TOGGLE) pickedHouseForToggle else houseInput
+                                    val isShopNew = mode == EntryMode.NEW && entryPlaceType == "shop"
+                                    val finalHouse = when {
+                                        mode == EntryMode.TOGGLE -> pickedHouseForToggle
+                                        isShopNew -> currentBuilding?.buildingName.orEmpty()
+                                        else -> houseInput
+                                    }
                                     val ok = onSaveEntries(
                                         editId,
                                         entryDate,
                                         activeLine,
                                         selectedBuildingId,
-                                        if (mode == EntryMode.TOGGLE) "" else selectedWing,
+                                        if (mode == EntryMode.TOGGLE || isShopNew) "" else selectedWing,
                                         finalHouse,
                                         selectedPapers.toList(),
                                         isStop,
@@ -478,15 +491,67 @@ fun EntryScreen(
                             )
                         }
 
+                        // 3-type selector in NEW mode: Society / Building / Shop on every line
+                        if (mode == EntryMode.NEW) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    Triple("society", "🏘️ સોસાયટી", Color(0xFFD97706)),
+                                    Triple("building", "🏢 બિલ્ડિંગ", RoyalNavy),
+                                    Triple("shop", "🏪 દુકાન", EmeraldDark)
+                                ).forEach { (typeKey, typeLabel, activeColor) ->
+                                    val isSelected = entryPlaceType == typeKey
+                                    Button(
+                                        onClick = {
+                                            entryPlaceType = typeKey
+                                            newBldgType = if (typeKey == "shop") "shop" else "building"
+                                            selectedBuildingId = ""
+                                            selectedWing = ""
+                                            houseInput = ""
+                                            showNewSocietyForm = false
+                                            showNewBuildingForm = false
+                                            showNewWingForm = false
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (isSelected) activeColor else Color(0xFFF1F5F9),
+                                            contentColor = if (isSelected) Color.White else SlateText
+                                        ),
+                                        border = if (isSelected) BorderStroke(2.dp, AmberGold) else BorderStroke(1.dp, SlateBorder),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("entry_type_$typeKey")
+                                    ) {
+                                        Text(
+                                            text = typeLabel,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         // Building / Society / Shop Dropdown
                         var placeMenuExpanded by remember { mutableStateOf(false) }
                         ExposedDropdownMenuBox(
                             expanded = placeMenuExpanded,
                             onExpandedChange = { placeMenuExpanded = !placeMenuExpanded }
                         ) {
+                            val placeLabel = when {
+                                mode == EntryMode.NEW && entryPlaceType == "society" -> "સોસાયટી *"
+                                mode == EntryMode.NEW && entryPlaceType == "shop" -> "દુકાનનું નામ *"
+                                mode == EntryMode.NEW -> "બિલ્ડિંગ *"
+                                else -> "સોસાયટી / બિલ્ડિંગ / દુકાન *"
+                            }
                             val displayName = when {
                                 showNewSocietyForm -> "➕ નવી સોસાયટી ઉમેરો"
-                                showNewBuildingForm -> if (activeLine == AppConstants.LINE_GOLDEN) "➕ નવું બિલ્ડિંગ / દુકાન ઉમેરો" else "➕ નવું બિલ્ડિંગ ઉમેરો"
+                                showNewBuildingForm -> if (newBldgType == "shop") "➕ નવી દુકાન ઉમેરો" else "➕ નવું બિલ્ડિંગ ઉમેરો"
                                 currentBuilding != null -> {
                                     val prefix = when (currentBuilding.type) {
                                         "society" -> "🏘️ "
@@ -495,14 +560,18 @@ fun EntryScreen(
                                     }
                                     "$prefix${currentBuilding.buildingName}"
                                 }
-                                else -> "-- પસંદ કરો --"
+                                else -> when {
+                                    mode == EntryMode.NEW && entryPlaceType == "society" -> "-- સોસાયટી પસંદ કરો --"
+                                    mode == EntryMode.NEW && entryPlaceType == "shop" -> "-- દુકાન પસંદ કરો --"
+                                    else -> "-- પસંદ કરો --"
+                                }
                             }
 
                             OutlinedTextField(
                                 value = displayName,
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("સોસાયટી / બિલ્ડિંગ / દુકાન *") },
+                                label = { Text(placeLabel) },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(placeMenuExpanded) },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
@@ -534,9 +603,9 @@ fun EntryScreen(
                                     )
                                 }
                                 if (mode == EntryMode.NEW) {
-                                    HorizontalDivider()
-                                    if (hasSocieties) {
-                                        DropdownMenuItem(
+                                    if (linePlaces.isNotEmpty()) HorizontalDivider()
+                                    when (entryPlaceType) {
+                                        "society" -> DropdownMenuItem(
                                             text = { Text("➕ નવી સોસાયટી ઉમેરો", fontWeight = FontWeight.ExtraBold, color = RoyalNavy) },
                                             onClick = {
                                                 showNewSocietyForm = true
@@ -545,22 +614,27 @@ fun EntryScreen(
                                                 placeMenuExpanded = false
                                             }
                                         )
+                                        "shop" -> DropdownMenuItem(
+                                            text = { Text("➕ નવી દુકાન ઉમેરો", fontWeight = FontWeight.ExtraBold, color = EmeraldDark) },
+                                            onClick = {
+                                                newBldgType = "shop"
+                                                showNewBuildingForm = true
+                                                showNewSocietyForm = false
+                                                showNewWingForm = false
+                                                placeMenuExpanded = false
+                                            }
+                                        )
+                                        else -> DropdownMenuItem(
+                                            text = { Text("➕ નવું બિલ્ડિંગ ઉમેરો", fontWeight = FontWeight.ExtraBold, color = RoyalNavy) },
+                                            onClick = {
+                                                newBldgType = "building"
+                                                showNewBuildingForm = true
+                                                showNewSocietyForm = false
+                                                showNewWingForm = false
+                                                placeMenuExpanded = false
+                                            }
+                                        )
                                     }
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = if (activeLine == AppConstants.LINE_GOLDEN) "➕ નવું બિલ્ડિંગ / દુકાન ઉમેરો" else "➕ નવું બિલ્ડિંગ ઉમેરો",
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = RoyalNavy
-                                            )
-                                        },
-                                        onClick = {
-                                            showNewBuildingForm = true
-                                            showNewSocietyForm = false
-                                            showNewWingForm = false
-                                            placeMenuExpanded = false
-                                        }
-                                    )
                                 }
                             }
                         }
@@ -634,6 +708,7 @@ fun EntryScreen(
 
                         // Inline New Building / Shop Form
                         if (showNewBuildingForm) {
+                            val addingShop = newBldgType == "shop"
                             Surface(
                                 color = AmberSoft,
                                 shape = RoundedCornerShape(12.dp),
@@ -649,7 +724,11 @@ fun EntryScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("નવું બિલ્ડિંગ / દુકાન ઉમેરો", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                        Text(
+                                            text = if (addingShop) "નવી દુકાન ઉમેરો" else "નવું બિલ્ડિંગ ઉમેરો",
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 13.sp
+                                        )
                                         OutlinedButton(
                                             onClick = { showNewBuildingForm = false },
                                             contentPadding = PaddingValues(horizontal = 8.dp),
@@ -658,43 +737,15 @@ fun EntryScreen(
                                             Icon(Icons.Rounded.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
                                         }
                                     }
-                                    if (activeLine == AppConstants.LINE_GOLDEN) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Button(
-                                                onClick = { newBldgType = "building" },
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = if (newBldgType == "building") RoyalNavy else Color.White,
-                                                    contentColor = if (newBldgType == "building") Color.White else SlateText
-                                                ),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = 48.dp)
-                                            ) {
-                                                Text("🏢 બિલ્ડિંગ", fontSize = 12.sp)
-                                            }
-                                            Button(
-                                                onClick = { newBldgType = "shop" },
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = if (newBldgType == "shop") RoyalNavy else Color.White,
-                                                    contentColor = if (newBldgType == "shop") Color.White else SlateText
-                                                ),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = 48.dp)
-                                            ) {
-                                                Text("🏪 દુકાન", fontSize = 12.sp)
-                                            }
-                                        }
-                                    }
                                     OutlinedTextField(
                                         value = newBldgName,
                                         onValueChange = { newBldgName = it },
-                                        label = { Text("નામ") },
+                                        label = { Text(if (addingShop) "દુકાનનું નામ" else "બિલ્ડિંગનું નામ") },
                                         singleLine = true,
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    if (newBldgType != "shop") {
+                                    if (!addingShop) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             OutlinedTextField(
                                                 value = newBldgWings,
@@ -721,9 +772,9 @@ fun EntryScreen(
                                             val added = onAddBuilding(
                                                 newBldgName,
                                                 activeLine,
-                                                if (activeLine == AppConstants.LINE_GOLDEN) newBldgType else "building",
-                                                newBldgWings,
-                                                newBldgFloors.toIntOrNull() ?: 1
+                                                if (addingShop) "shop" else "building",
+                                                if (addingShop) "" else newBldgWings,
+                                                if (addingShop) 1 else (newBldgFloors.toIntOrNull() ?: 1)
                                             )
                                             if (added != null) {
                                                 selectedBuildingId = added.buildingId
@@ -733,12 +784,17 @@ fun EntryScreen(
                                                 showNewBuildingForm = false
                                             }
                                         },
-                                        colors = ButtonDefaults.buttonColors(containerColor = RoyalNavy),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (addingShop) EmeraldDark else RoyalNavy
+                                        ),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 48.dp)
                                     ) {
-                                        Text("બિલ્ડિંગ સેવ કરો", fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (addingShop) "દુકાન સેવ કરો" else "બિલ્ડિંગ સેવ કરો",
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }
@@ -900,33 +956,45 @@ fun EntryScreen(
                                 )
                             }
                         } else {
-                            val houseLabel = when {
-                                currentBuilding?.type == "society" && selectedWing.isNotBlank() ->
-                                    "મકાન નંબર (${BusinessLogic.formatGroupLabel(selectedWing, true)}: દા.ત. 101, 102) *"
-                                currentBuilding?.type == "society" ->
-                                    "મકાન નંબર (એકથી વધુ: 101, 102, 103) *"
-                                else ->
-                                    "મકાન નંબર (એકથી વધુ: 804, 805, 806) *"
+                            if (entryPlaceType != "shop") {
+                                val houseLabel = when {
+                                    entryPlaceType == "society" && selectedWing.isNotBlank() ->
+                                        "મકાન નંબર (${BusinessLogic.formatGroupLabel(selectedWing, true)}: દા.ત. 101, 102) *"
+                                    entryPlaceType == "society" ->
+                                        "મકાન નંબર (જે ક્રમમાં લખશો એ જ ક્રમમાં) *"
+                                    else ->
+                                        "મકાન નંબર (એકથી વધુ: 804, 805, 806) *"
+                                }
+                                OutlinedTextField(
+                                    value = houseInput,
+                                    onValueChange = { houseInput = it.uppercase() },
+                                    label = { Text(houseLabel) },
+                                    supportingText = {
+                                        Text(
+                                            text = if (entryPlaceType == "building") {
+                                                "ઉતરતા ક્રમમાં સેવ થશે (દા.ત. 806, 805, 804)"
+                                            } else {
+                                                "જે ક્રમમાં એન્ટ્રી કરશો એ જ ક્રમમાં સેવ થશે"
+                                            },
+                                            fontSize = 11.sp
+                                        )
+                                    },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("entry_house_input")
+                                )
+                                OutlinedTextField(
+                                    value = custName,
+                                    onValueChange = { custName = it },
+                                    label = { Text("ગ્રાહકનું નામ (ફરજિયાત નથી)") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
-                            OutlinedTextField(
-                                value = houseInput,
-                                onValueChange = { houseInput = it.uppercase() },
-                                label = { Text(houseLabel) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("entry_house_input")
-                            )
-                            OutlinedTextField(
-                                value = custName,
-                                onValueChange = { custName = it },
-                                label = { Text("ગ્રાહકનું નામ (ફરજિયાત નથી)") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
                             OutlinedTextField(
                                 value = custMobile,
                                 onValueChange = { custMobile = it },
