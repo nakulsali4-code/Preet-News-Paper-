@@ -173,10 +173,14 @@ fun EntryScreen(
         linePlaces.firstOrNull { it.buildingId == selectedBuildingId }
     }
 
-    val availableHousesForToggle = remember(db.paperEntries, selectedBuildingId, selectedWing, toggleAction, mode) {
+    val availableHousesForToggle = remember(db.paperEntries, selectedBuildingId, selectedWing, toggleAction, mode, currentBuilding) {
         if (mode != EntryMode.TOGGLE || selectedBuildingId.isBlank()) emptyList()
         else {
-            BusinessLogic.computeHouseStates(db.paperEntries.filter { it.buildingId == selectedBuildingId })
+            val isSoc = currentBuilding?.type == "society"
+            BusinessLogic.computeHouseStates(
+                entries = db.paperEntries.filter { it.buildingId == selectedBuildingId },
+                preserveOrder = isSoc
+            )
                 .filter { st ->
                     val eligible = if (toggleAction == "બંધ") st.active else st.stopped
                     eligible.isNotEmpty() && (selectedWing.isBlank() || BusinessLogic.wingOfHouse(st.houseNumber) == selectedWing.uppercase())

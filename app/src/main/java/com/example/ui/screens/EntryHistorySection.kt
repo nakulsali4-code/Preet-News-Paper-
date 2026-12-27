@@ -181,8 +181,12 @@ fun EntryHistorySection(
                         .filter { it.buildingId == building.buildingId }
                         .sortedByDescending { it.createdAt.ifBlank { it.entryDate } }
                 }
-                val activeHouses = remember(bEntries) {
-                    BusinessLogic.computeActiveHouseMap(bEntries)
+                val isSoc = building.type == "society"
+                val activeHouses = remember(bEntries, isSoc) {
+                    BusinessLogic.computeActiveHouseMap(
+                        entries = bEntries,
+                        preserveOrderBuildingIds = if (isSoc) setOf(building.buildingId) else emptySet()
+                    )
                 }
                 val q = searchQuery.trim().lowercase()
                 val filteredEntries = remember(bEntries, q) {
@@ -253,8 +257,12 @@ fun EntryHistorySection(
                                         color = EmeraldDark
                                     )
                                     val isSociety = building.type == "society"
-                                    val byWing = activeHouses.groupBy { BusinessLogic.wingOfHouse(it.houseNumber) }
-                                        .toSortedMap(BusinessLogic::compareGroupCodes)
+                                    val grouped = activeHouses.groupBy { BusinessLogic.wingOfHouse(it.houseNumber) }
+                                    val byWing = if (isSociety) {
+                                        grouped
+                                    } else {
+                                        grouped.toSortedMap(BusinessLogic::compareGroupCodes)
+                                    }
                                     byWing.forEach { (wing, wHouses) ->
                                         val wKey = "${building.buildingId}|$wing"
                                         val wOpen = expandedWings[wKey] ?: (byWing.size == 1 || q.isNotEmpty())

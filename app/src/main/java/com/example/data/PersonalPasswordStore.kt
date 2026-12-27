@@ -114,6 +114,55 @@ object PersonalPasswordStore {
         return decrypt(encoded)
     }
 
+    private fun bioEnabledKey(userId: String) = "bio_enabled_$userId"
+    private fun bioSyncEncKey(userId: String) = "bio_sync_enc_$userId"
+    private const val LAST_STAFF_KEY = "last_staff_id"
+
+    fun getLastStaffId(context: Context): String? =
+        prefs(context).getString(LAST_STAFF_KEY, null)?.takeIf { it.isNotBlank() }
+
+    fun saveLastStaffId(context: Context, userId: String) {
+        if (userId.isBlank()) return
+        prefs(context).edit().putString(LAST_STAFF_KEY, userId).apply()
+    }
+
+    fun isFingerprintEnabled(context: Context, userId: String): Boolean {
+        val p = prefs(context)
+        return p.getBoolean(bioEnabledKey(userId), false) &&
+            !p.getString(bioSyncEncKey(userId), null).isNullOrBlank()
+    }
+
+    fun setFingerprintEnabled(
+        context: Context,
+        userId: String,
+        enabled: Boolean,
+        currentSyncPassword: String? = null
+    ): Boolean {
+        val editor = prefs(context).edit()
+        return if (enabled) {
+            if (currentSyncPassword.isNullOrBlank()) return false
+            try {
+                val enc = encrypt(currentSyncPassword)
+                editor.putBoolean(bioEnabledKey(userId), true)
+                    .putString(bioSyncEncKey(userId), enc)
+                    .apply()
+                true
+            } catch (_: Exception) {
+                false
+            }
+        } else {
+            editor.remove(bioEnabledKey(userId))
+                .remove(bioSyncEncKey(userId))
+                .apply()
+            true
+        }
+    }
+
+    fun getBiometricSyncPassword(context: Context, userId: String): String? {
+        val encoded = prefs(context).getString(bioSyncEncKey(userId), null) ?: return null
+        return decrypt(encoded)
+    }
+
     fun clearCustomPassword(context: Context, userId: String) {
         prefs(context).edit()
             .remove(hashKey(userId))

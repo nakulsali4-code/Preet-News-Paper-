@@ -369,6 +369,7 @@ fun PreetNewsApp(
                     isLoading = state.isLoggingIn,
                     errorMessage = state.loginError,
                     onLogin = viewModel::login,
+                    onFingerprintLogin = viewModel::loginWithFingerprint,
                     onOpenUpdate = { showUpdateDialog = true }
                 )
             }
@@ -579,6 +580,10 @@ fun PreetNewsApp(
                                     }
                                 },
                                 hasCustomPassword = viewModel.hasCustomPasswordForCurrentUser(),
+                                isFingerprintEnabled = viewModel.isFingerprintEnabledForCurrentUser(),
+                                onSetFingerprintEnabled = { enabled ->
+                                    viewModel.setFingerprintEnabledForCurrentUser(enabled)
+                                },
                                 onChangePassword = { cur, next, confirm ->
                                     viewModel.changeOwnPassword(cur, next, confirm)
                                 },

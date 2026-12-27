@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
@@ -82,6 +83,7 @@ import com.example.R
 import com.example.data.AppConstants
 import com.example.data.AppLanguage
 import com.example.data.BannerTheme
+import com.example.data.BiometricAuthHelper
 import com.example.data.FontScaleOption
 import com.example.data.PersonalSettingsStore
 import com.example.data.UserAccount
@@ -117,6 +119,8 @@ fun SettingsScreen(
     onManageApprovedEmails: (() -> Unit)? = null,
     onSwitchGoogleAccount: (() -> Unit)? = null,
     hasCustomPassword: Boolean = false,
+    isFingerprintEnabled: Boolean = false,
+    onSetFingerprintEnabled: ((Boolean) -> Boolean)? = null,
     onChangePassword: ((current: String, newPw: String, confirmPw: String) -> Pair<Boolean, String>)? = null,
     onResetPassword: ((current: String) -> Pair<Boolean, String>)? = null
 ) {
@@ -133,6 +137,8 @@ fun SettingsScreen(
     var showPw by remember(user.id) { mutableStateOf(false) }
     var customPwActive by remember(user.id, hasCustomPassword) { mutableStateOf(hasCustomPassword) }
     var pwStatusMsg by remember(user.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var fingerprintActive by remember(user.id, isFingerprintEnabled) { mutableStateOf(isFingerprintEnabled) }
+    val biometricStatus = remember { BiometricAuthHelper.checkStatus(context) }
 
     // Zero-permission Android Photo Picker for custom personal wallpaper
     val photoPicker = rememberLauncherForActivityResult(
@@ -543,6 +549,82 @@ fun SettingsScreen(
                         ) {
                             Text(opt.label(lang), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                         }
+                    }
+                }
+            }
+        }
+
+        // 4a. Fingerprint Unlock Card (per-staff device biometric login)
+        if (onSetFingerprintEnabled != null) {
+            item {
+                SettingsCard(
+                    icon = Icons.Rounded.Fingerprint,
+                    title = "ફિંગરપ્રિન્ટ લોગિન",
+                    accent = Color(0xFF0F766E)
+                ) {
+                    val statusText = when (biometricStatus) {
+                        BiometricAuthHelper.Status.AVAILABLE ->
+                            if (fingerprintActive) "ચાલુ છે — આગલી વખતે ફિંગરપ્રિન્ટથી એપ ખોલો"
+                            else "ચાલુ કરો એટલે પાસવર્ડ વગર ફિંગરપ્રિન્ટથી એપ ખુલશે"
+                        BiometricAuthHelper.Status.NONE_ENROLLED ->
+                            "આ ફોનમાં હજુ ફિંગરપ્રિન્ટ સેટ કરેલ નથી (Settings → Security)"
+                        BiometricAuthHelper.Status.UNAVAILABLE ->
+                            "આ ફોનમાં ફિંગરપ્રિન્ટ સેન્સર ઉપલબ્ધ નથી"
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "ફિંગરપ્રિન્ટથી એપ ખોલો",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SlateText
+                            )
+                            Text(
+                                text = statusText,
+                                fontSize = 11.sp,
+                                color = SlateMuted
+                            )
+                        }
+                        Switch(
+                            checked = fingerprintActive,
+                            enabled = biometricStatus == BiometricAuthHelper.Status.AVAILABLE || fingerprintActive,
+                            onCheckedChange = { enable ->
+                                if (!enable) {
+                                    onSetFingerprintEnabled(false)
+                                    fingerprintActive = false
+                                    onShowToast("ફિંગરપ્રિન્ટ લોગિન બંધ કર્યું", false)
+                                } else {
+                                    val activity = BiometricAuthHelper.findFragmentActivity(context)
+                                    if (activity == null) {
+                                        onShowToast("ફિંગરપ્રિન્ટ શરૂ થઈ શક્યું નથી", true)
+                                    } else {
+                                        BiometricAuthHelper.promptFingerprint(
+                                            activity = activity,
+                                            title = "ફિંગરપ્રિન્ટ ચાલુ કરો",
+                                            subtitle = "પુષ્ટિ કરવા તમારી ફિંગરપ્રિન્ટ લગાવો",
+                                            negativeButtonText = "રદ કરો",
+                                            onSuccess = {
+                                                val ok = onSetFingerprintEnabled(true)
+                                                if (ok) {
+                                                    fingerprintActive = true
+                                                    onShowToast("ફિંગરપ્રિન્ટ લોગિન ચાલુ થયું ✓", false)
+                                                } else {
+                                                    onShowToast("ફિંગરપ્રિન્ટ સેવ થઈ શક્યું નથી", true)
+                                                }
+                                            },
+                                            onError = { msg, isCancel ->
+                                                if (!isCancel) onShowToast(msg, true)
+                                            }
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_fingerprint_switch")
+                        )
                     }
                 }
             }

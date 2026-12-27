@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -43,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +74,8 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.AppConstants
 import com.example.data.BannerTheme
+import com.example.data.BiometricAuthHelper
+import com.example.data.PersonalPasswordStore
 import com.example.data.PersonalSettingsStore
 import com.example.ui.AppStrings
 import com.example.ui.theme.CrimsonRed
@@ -98,13 +102,55 @@ fun LoginScreen(
     isLoading: Boolean,
     errorMessage: String,
     onLogin: (userId: String, password: String) -> Unit,
+    onFingerprintLogin: (userId: String) -> Unit = {},
     onOpenUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var selectedAccount by remember { mutableStateOf(AppConstants.STAFF_ACCOUNTS.first()) }
+    val defaultAccount = remember {
+        val lastId = PersonalPasswordStore.getLastStaffId(context)
+        AppConstants.STAFF_ACCOUNTS.firstOrNull { it.id == lastId }
+            ?: AppConstants.STAFF_ACCOUNTS.first()
+    }
+    var selectedAccount by remember { mutableStateOf(defaultAccount) }
     var expanded by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var bioError by remember { mutableStateOf("") }
+    var autoBioPrompted by remember { mutableStateOf(false) }
+
+    val biometricAvailable = remember { BiometricAuthHelper.canUseBiometric(context) }
+    val fingerprintEnabledForSelected = remember(selectedAccount.id) {
+        PersonalPasswordStore.isFingerprintEnabled(context, selectedAccount.id)
+    }
+
+    fun triggerFingerprint(userId: String) {
+        val activity = BiometricAuthHelper.findFragmentActivity(context)
+        if (activity == null) {
+            bioError = "આ ફોનમાં ફિંગરપ્રિન્ટ સપોર્ટ ઉપલબ્ધ નથી."
+            return
+        }
+        bioError = ""
+        val staffGu = AppConstants.STAFF_NAMES_GU[userId] ?: userId
+        BiometricAuthHelper.promptFingerprint(
+            activity = activity,
+            title = "PREET NEWS PAPER",
+            subtitle = "$staffGu · ફિંગરપ્રિન્ટથી ખોલો",
+            negativeButtonText = "પાસવર્ડ વાપરો",
+            onSuccess = { onFingerprintLogin(userId) },
+            onError = { msg, isCancel ->
+                if (!isCancel) bioError = msg
+            }
+        )
+    }
+
+    LaunchedEffect(biometricAvailable, defaultAccount.id) {
+        if (!autoBioPrompted && biometricAvailable && !isLoading &&
+            PersonalPasswordStore.isFingerprintEnabled(context, defaultAccount.id)
+        ) {
+            autoBioPrompted = true
+            triggerFingerprint(defaultAccount.id)
+        }
+    }
 
     // Each staff member sees their own personal wallpaper, language & quote
     val personalSettings = remember(selectedAccount.id) {
@@ -412,6 +458,33 @@ fun LoginScreen(
                             }
                         }
 
+                        if (biometricAvailable && fingerprintEnabledForSelected) {
+                            Button(
+                                onClick = { triggerFingerprint(selectedAccount.id) },
+                                enabled = !isLoading,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 50.dp)
+                                    .testTag("login_fingerprint_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Fingerprint,
+                                    contentDescription = "ફિંગરપ્રિન્ટથી ખોલો",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "ફિંગરપ્રિન્ટથી ખોલો",
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+
                         if (selectedAccount.id == "STAFF03") {
                             Button(
                                 onClick = onOpenUpdate,
@@ -438,9 +511,10 @@ fun LoginScreen(
                             }
                         }
 
-                        if (errorMessage.isNotBlank()) {
+                        val shownError = errorMessage.ifBlank { bioError }
+                        if (shownError.isNotBlank()) {
                             Text(
-                                text = errorMessage,
+                                text = shownError,
                                 color = CrimsonRed,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold

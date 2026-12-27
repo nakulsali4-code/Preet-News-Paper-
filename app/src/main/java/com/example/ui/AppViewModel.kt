@@ -110,6 +110,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _toasts.tryEmit(ToastEvent(message, isError))
     }
 
+    private fun saveLoginMeta(userId: String, syncPassword: String) {
+        val app = getApplication<Application>()
+        PersonalPasswordStore.saveLastStaffId(app, userId)
+        if (PersonalPasswordStore.isFingerprintEnabled(app, userId)) {
+            PersonalPasswordStore.setFingerprintEnabled(app, userId, true, syncPassword)
+        }
+    }
+
+    fun loginWithFingerprint(userId: String) {
+        val app = getApplication<Application>()
+        val syncPassword = PersonalPasswordStore.getBiometricSyncPassword(app, userId)
+        if (syncPassword.isNullOrBlank()) {
+            PersonalPasswordStore.setFingerprintEnabled(app, userId, false)
+            _uiState.update { it.copy(loginError = "ફરી એકવાર પાસવર્ડથી લોગિન કરો") }
+            return
+        }
+        loginWithResolvedPassword(userId, syncPassword)
+    }
+
     fun login(userId: String, password: String) {
         val account = AppConstants.STAFF_ACCOUNTS.firstOrNull { it.id == userId } ?: return
         if (password.isBlank()) {
@@ -136,7 +155,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 password
             }
+            loginWithResolvedPassword(userId, effectivePassword, account)
+        }
+    }
 
+    private fun loginWithResolvedPassword(
+        userId: String,
+        effectivePassword: String,
+        preAccount: UserAccount? = null
+    ) {
+        val account = preAccount ?: AppConstants.STAFF_ACCOUNTS.firstOrNull { it.id == userId } ?: return
+        _uiState.update { it.copy(isLoggingIn = true, loginError = "") }
+        viewModelScope.launch {
+            val app = getApplication<Application>()
             val cached = withContext(Dispatchers.IO) { cache.load(userId) }
             val fastHashOk = cached != null && withContext(Dispatchers.IO) {
                 cache.matchesVerifiedSessionHash(userId, effectivePassword)
@@ -146,6 +177,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 // Open instantly from cache, then verify & sync live with server in background
                 authUser = userId
                 authPassword = effectivePassword
+                saveLoginMeta(userId, effectivePassword)
                 _uiState.update {
                     it.copy(
                         isLoggedIn = true,
@@ -173,6 +205,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 withContext(Dispatchers.IO) {
                                     cache.clear(userId)
                                     PersonalPasswordStore.clearCustomPassword(app, userId)
+                                    PersonalPasswordStore.setFingerprintEnabled(app, userId, false)
                                 }
                                 authUser = null
                                 authPassword = null
@@ -192,6 +225,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         withContext(Dispatchers.IO) { cache.saveVerifiedSessionHash(userId, effectivePassword) }
                         authUser = userId
                         authPassword = effectivePassword
+                        saveLoginMeta(userId, effectivePassword)
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
@@ -226,6 +260,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         authUser = userId
                         authPassword = effectivePassword
+                        saveLoginMeta(userId, effectivePassword)
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
@@ -329,6 +364,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun hasCustomPasswordForCurrentUser(): Boolean {
         val user = authUser ?: return false
         return PersonalPasswordStore.hasCustomPassword(getApplication(), user)
+    }
+
+    fun isFingerprintEnabledForCurrentUser(): Boolean {
+        val user = authUser ?: return false
+        return PersonalPasswordStore.isFingerprintEnabled(getApplication(), user)
+    }
+
+    fun setFingerprintEnabledForCurrentUser(enabled: Boolean): Boolean {
+        val user = authUser ?: return false
+        val syncPw = authPassword
+        return PersonalPasswordStore.setFingerprintEnabled(getApplication(), user, enabled, syncPw)
     }
 
     fun changeOwnPassword(
@@ -742,7 +788,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 cleanHouses.add(item)
             }
         }
-        cleanHouses.sortWith(BusinessLogic::compareHouseNumbers)
+        if (!isSociety) {
+            cleanHouses.sortWith(BusinessLogic::compareHouseNumbers)
+        }
 
         if (cleanHouses.isEmpty()) {
             showToast("મકાન નંબર લખો", isError = true)
@@ -848,7 +896,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 list
             } else {
-                finalizedRecords + currentDb.paperEntries
+                // Reverse society batch on prepend so replay (index DESC) preserves exact typed order
+                val toPrepend = if (isSociety) finalizedRecords.asReversed() else finalizedRecords
+                toPrepend + currentDb.paperEntries
             }
 
             currentDb.copy(paperEntries = updatedEntries, customers = updatedCustomers)

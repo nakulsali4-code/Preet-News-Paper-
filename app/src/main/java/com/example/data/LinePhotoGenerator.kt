@@ -73,7 +73,8 @@ object LinePhotoGenerator {
         val entries = db.paperEntries.filter {
             it.lineName == lineName && (targetBuildingId == null || it.buildingId == targetBuildingId)
         }
-        val activeAll = BusinessLogic.computeActiveHouseMap(entries)
+        val societyIds = db.buildings.filter { it.type == "society" }.map { it.buildingId }.toSet()
+        val activeAll = BusinessLogic.computeActiveHouseMap(entries, preserveOrderBuildingIds = societyIds)
 
         val blocks = mutableListOf<PhotoBlock>()
         val bldgIds = activeAll.map { it.buildingId }.distinct().sortedBy { bid ->
@@ -96,7 +97,7 @@ object LinePhotoGenerator {
             val isSociety = pl?.type == "society"
             val wings = hs.map { BusinessLogic.wingOfHouse(it.houseNumber) }
                 .distinct()
-                .sortedWith(BusinessLogic::compareGroupCodes)
+                .let { list -> if (isSociety) list else list.sortedWith(BusinessLogic::compareGroupCodes) }
             val hasMultipleWings = wings.size > 1 || wings.firstOrNull()?.isNotEmpty() == true
 
             wings.forEachIndexed { wi, w ->
@@ -118,7 +119,13 @@ object LinePhotoGenerator {
                 wh.forEachIndexed { idx, h ->
                     val activePapers = h.papers.filter { it in AppConstants.PAPER_CATEGORIES }
                     if (activePapers.isNotEmpty()) {
-                        blocks.add(PhotoBlock.HouseRow(h.houseNumber, activePapers, zebra = idx % 2 == 1))
+                        val displayHouse = if (isSociety && w.isNotEmpty()) {
+                            val numPart = BusinessLogic.stripGroupPrefix(h.houseNumber, w)
+                            "${BusinessLogic.formatGroupLabel(w, true)} - $numPart"
+                        } else {
+                            h.houseNumber
+                        }
+                        blocks.add(PhotoBlock.HouseRow(displayHouse, activePapers, zebra = idx % 2 == 1))
                     }
                 }
                 // Wing / Gali subtotal table (only if building/society has wings/galis)
@@ -200,7 +207,7 @@ object LinePhotoGenerator {
             return bitmap
         }
 
-        val houseColW = 240f
+        val houseColW = 264f
         val borderColor = Color.parseColor("#475569")
 
         for (b in blocks) {

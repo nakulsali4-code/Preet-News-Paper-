@@ -237,7 +237,11 @@ object BusinessLogic {
         return item
     }
 
-    fun computeActiveHouseMap(entries: List<PaperEntry>, asOfDate: String = todayIso()): List<ActiveHousePapers> {
+    fun computeActiveHouseMap(
+        entries: List<PaperEntry>,
+        asOfDate: String = todayIso(),
+        preserveOrderBuildingIds: Set<String> = emptySet()
+    ): List<ActiveHousePapers> {
         val indexed = entries.mapIndexed { idx, e -> idx to e }
             .filter { it.second.entryDate.isNotEmpty() && it.second.entryDate <= asOfDate }
             .sortedWith { a, b ->
@@ -256,7 +260,7 @@ object BusinessLogic {
             }
         }
 
-        return map.values.mapNotNull { acc ->
+        val activeList = map.values.mapNotNull { acc ->
             val active = AppConstants.PAPER_CATEGORIES.filter { acc.state[it] == true }
             if (active.isEmpty()) null
             else ActiveHousePapers(
@@ -266,10 +270,20 @@ object BusinessLogic {
                 lastEntry = acc.last,
                 papers = active
             )
-        }.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) }
+        }
+        return if (preserveOrderBuildingIds.isEmpty()) {
+            activeList.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) }
+        } else {
+            val (societyItems, bldgItems) = activeList.partition { it.buildingId in preserveOrderBuildingIds }
+            bldgItems.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) } + societyItems
+        }
     }
 
-    fun computeHouseStates(entries: List<PaperEntry>, asOfDate: String = todayIso()): List<HousePaperState> {
+    fun computeHouseStates(
+        entries: List<PaperEntry>,
+        asOfDate: String = todayIso(),
+        preserveOrder: Boolean = false
+    ): List<HousePaperState> {
         val indexed = entries.mapIndexed { idx, e -> idx to e }
             .filter { it.second.entryDate.isNotEmpty() && it.second.entryDate <= asOfDate }
             .sortedWith { a, b ->
@@ -285,13 +299,14 @@ object BusinessLogic {
             }
         }
 
-        return stateMap.entries.map { (house, st) ->
+        val list = stateMap.entries.map { (house, st) ->
             HousePaperState(
                 houseNumber = house,
                 active = AppConstants.PAPER_CATEGORIES.filter { st[it] == true },
                 stopped = AppConstants.PAPER_CATEGORIES.filter { st[it] == false }
             )
-        }.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) }
+        }
+        return if (preserveOrder) list else list.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) }
     }
 
     fun lineTotalsAll(db: AppDatabase): Map<String, List<Int>> {
@@ -439,12 +454,15 @@ object BusinessLogic {
 
     fun computePaymentRows(db: AppDatabase, buildingId: String, wingFilter: String): List<PaymentRow> {
         if (buildingId.isBlank()) return emptyList()
+        val isSociety = db.buildings.firstOrNull { it.buildingId == buildingId }?.type == "society"
+        val societyIds = if (isSociety) setOf(buildingId) else emptySet()
         val entries = db.paperEntries.filter { it.buildingId == buildingId }
-        val activeMap = computeActiveHouseMap(entries).associateBy { it.houseNumber }
-        val houses = (entries.map { it.houseNumber } + db.monthlyBills.filter { it.buildingId == buildingId }.map { it.houseNumber })
+        val activeMap = computeActiveHouseMap(entries, preserveOrderBuildingIds = societyIds).associateBy { it.houseNumber }
+        val entryOrder = entries.asReversed().map { it.houseNumber }
+        val rawHouses = (entryOrder + db.monthlyBills.filter { it.buildingId == buildingId }.map { it.houseNumber })
             .distinct()
             .filter { wingFilter.isBlank() || wingOfHouse(it) == wingFilter.uppercase() }
-            .sortedWith(::compareHouseNumbers)
+        val houses = if (isSociety) rawHouses else rawHouses.sortedWith(::compareHouseNumbers)
 
         return houses.mapNotNull { h ->
             val bills = db.monthlyBills
