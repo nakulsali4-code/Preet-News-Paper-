@@ -44,8 +44,13 @@ object LinePhotoGenerator {
         object HouseTableHeader : PhotoBlock(42f)
         data class HouseRow(val house: String, val papers: List<String>, val zebra: Boolean) : PhotoBlock(46f)
         data class TotalTable(val title: String, val items: List<Pair<String, Int>>, val grandStyle: Boolean) :
-            PhotoBlock(if (grandStyle) 118f else 98f)
+            PhotoBlock(if (grandStyle) 134f else 116f)
         data class Gap(val size: Float) : PhotoBlock(size)
+    }
+
+    private fun centeredBaseline(top: Float, boxH: Float, paint: Paint): Float {
+        val fm = paint.fontMetrics
+        return top + (boxH - (fm.ascent + fm.descent)) / 2f
     }
 
     /**
@@ -215,7 +220,7 @@ object LinePhotoGenerator {
                     paint.textAlign = Paint.Align.CENTER
                     paint.color = Color.parseColor("#0F4C81")
                     paint.textSize = 31f
-                    canvas.drawText(b.name, width / 2f, y + 42f, paint)
+                    canvas.drawText(b.name, width / 2f, centeredBaseline(y + 4f, b.height - 10f, paint), paint)
                     paint.textAlign = Paint.Align.LEFT
                 }
 
@@ -229,7 +234,7 @@ object LinePhotoGenerator {
                     paint.color = Color.WHITE
                     paint.textSize = 25f
                     paint.typeface = boldFont
-                    canvas.drawText(b.text, pad + 18f, y + 31f, paint)
+                    canvas.drawText(b.text, pad + 18f, centeredBaseline(y, b.height, paint), paint)
                 }
 
                 // 3. House & Paper Category Table Header
@@ -245,8 +250,9 @@ object LinePhotoGenerator {
                     paint.color = Color.parseColor("#0F172A")
                     paint.textSize = 22f
                     paint.typeface = boldFont
-                    canvas.drawText("મકાન નં.", pad + 18f, y + 29f, paint)
-                    canvas.drawText("પેપર કેટેગરી", pad + houseColW + 18f, y + 29f, paint)
+                    val headerBase = centeredBaseline(y, b.height, paint)
+                    canvas.drawText("મકાન નં.", pad + 18f, headerBase, paint)
+                    canvas.drawText("પેપર કેટેગરી", pad + houseColW + 18f, headerBase, paint)
                 }
 
                 is PhotoBlock.HouseRow -> {
@@ -258,10 +264,11 @@ object LinePhotoGenerator {
                     canvas.drawRect(rect, strokePaint)
                     canvas.drawLine(pad + houseColW, y, pad + houseColW, y + b.height, strokePaint)
 
-                    paint.color = Color.parseColor("#0F172A")
+                    val houseColor = catHexColors[b.papers.firstOrNull()] ?: Color.parseColor("#0F172A")
+                    paint.color = houseColor
                     paint.textSize = 26f
                     paint.typeface = boldFont
-                    canvas.drawText(b.house, pad + 18f, y + 32f, paint)
+                    canvas.drawText(b.house, pad + 18f, centeredBaseline(y, b.height, paint), paint)
 
                     // Colored paper category badges inside cell
                     var px = pad + houseColW + 16f
@@ -272,16 +279,16 @@ object LinePhotoGenerator {
                         paint.color = catHexColors[cat] ?: Color.parseColor("#0F4C81")
                         canvas.drawRoundRect(chipRect, 6f, 6f, paint)
                         paint.color = Color.WHITE
-                        canvas.drawText(cat, px + 10f, y + 31f, paint)
+                        canvas.drawText(cat, px + 10f, centeredBaseline(chipRect.top, chipRect.height(), paint), paint)
                         px += tw + 30f
                     }
                 }
 
                 // 4. Total Table (ONLY active paper categories with count > 0 + TOTAL column)
                 is PhotoBlock.TotalTable -> {
-                    val titleH = 34f
-                    val headerH = 36f
-                    val valueH = b.height - titleH - headerH - 4f
+                    val titleH = if (b.grandStyle) 38f else 34f
+                    val headerH = if (b.grandStyle) 40f else 36f
+                    val valueH = (b.height - titleH - headerH - 2f).coerceAtLeast(44f)
                     val colCount = b.items.size + 1 // active categories + TOTAL column
                     val colW = innerW / colCount.toFloat()
 
@@ -289,10 +296,10 @@ object LinePhotoGenerator {
                     paint.color = if (b.grandStyle) Color.parseColor("#0A355C") else Color.parseColor("#334155")
                     canvas.drawRect(pad, y, width - pad, y + titleH, paint)
                     paint.color = if (b.grandStyle) Color.parseColor("#FCD34D") else Color.WHITE
-                    paint.textSize = 21f
+                    paint.textSize = if (b.grandStyle) 22f else 21f
                     paint.typeface = boldFont
                     paint.textAlign = Paint.Align.CENTER
-                    canvas.drawText(b.title, width / 2f, y + 24f, paint)
+                    canvas.drawText(b.title, width / 2f, centeredBaseline(y, titleH, paint), paint)
 
                     val hy = y + titleH
                     val vy = hy + headerH
@@ -307,14 +314,14 @@ object LinePhotoGenerator {
                         canvas.drawRect(cx, hy, cx + colW, vy, paint)
                         paint.color = Color.WHITE
                         paint.textSize = 22f
-                        canvas.drawText(cat, cx + colW / 2f, hy + 26f, paint)
+                        canvas.drawText(cat, cx + colW / 2f, centeredBaseline(hy, headerH, paint), paint)
 
                         // Value cell
                         paint.color = Color.WHITE
                         canvas.drawRect(cx, vy, cx + colW, vy + valueH, paint)
                         paint.color = catCol
-                        paint.textSize = if (b.grandStyle) 32f else 28f
-                        canvas.drawText(count.toString(), cx + colW / 2f, vy + valueH * 0.70f, paint)
+                        paint.textSize = if (b.grandStyle) 34f else 28f
+                        canvas.drawText(count.toString(), cx + colW / 2f, centeredBaseline(vy, valueH, paint), paint)
 
                         strokePaint.color = borderColor
                         strokePaint.strokeWidth = 2f
@@ -328,13 +335,13 @@ object LinePhotoGenerator {
                     canvas.drawRect(tx, hy, tx + colW, vy, paint)
                     paint.color = Color.WHITE
                     paint.textSize = 22f
-                    canvas.drawText("TOTAL", tx + colW / 2f, hy + 26f, paint)
+                    canvas.drawText("TOTAL", tx + colW / 2f, centeredBaseline(hy, headerH, paint), paint)
 
                     paint.color = Color.parseColor("#FEF3C7")
                     canvas.drawRect(tx, vy, tx + colW, vy + valueH, paint)
                     paint.color = Color.parseColor("#0F172A")
-                    paint.textSize = if (b.grandStyle) 34f else 29f
-                    canvas.drawText(sumAll.toString(), tx + colW / 2f, vy + valueH * 0.70f, paint)
+                    paint.textSize = if (b.grandStyle) 36f else 30f
+                    canvas.drawText(sumAll.toString(), tx + colW / 2f, centeredBaseline(vy, valueH, paint), paint)
 
                     strokePaint.color = borderColor
                     strokePaint.strokeWidth = 2.5f

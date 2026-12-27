@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Save
@@ -30,6 +32,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -205,15 +208,21 @@ fun EntryScreen(
         showNewWingForm = false
     }
 
+    BackHandler(enabled = mode != EntryMode.NONE || editId != null) {
+        resetForm()
+        mode = EntryMode.NONE
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Direct 4-button mode box (no intermediate screen) + Update button when idle
+        // Show 4-button mode box ONLY when idle so selected mode uses the full screen
+        if (mode == EntryMode.NONE && editId == null) {
         item {
-            val isIdle = mode == EntryMode.NONE && editId == null
-            val btnMinHeight = if (isIdle) 72.dp else 50.dp
+            val isIdle = true
+            val btnMinHeight = 72.dp
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -298,6 +307,7 @@ fun EntryScreen(
                 }
             }
         }
+        }
 
 
         // Entry Form (New OR Stop/Resume)
@@ -318,15 +328,33 @@ fun EntryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = when {
-                                    editId != null -> "એન્ટ્રી સુધારો ($editId)"
-                                    mode == EntryMode.TOGGLE -> "પેપર ચાલુ / બંધ"
-                                    else -> "નવી પેપર એન્ટ્રી"
-                                },
-                                color = RoyalNavy,
-                                style = MaterialTheme.typography.titleMedium
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        resetForm()
+                                        mode = EntryMode.NONE
+                                    },
+                                    modifier = Modifier.testTag("entry_back_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "પાછા જાઓ",
+                                        tint = RoyalNavy
+                                    )
+                                }
+                                Text(
+                                    text = when {
+                                        editId != null -> "એન્ટ્રી સુધારો ($editId)"
+                                        mode == EntryMode.TOGGLE -> "પેપર ચાલુ / બંધ"
+                                        else -> "નવી પેપર એન્ટ્રી"
+                                    },
+                                    color = RoyalNavy,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
                             Surface(
                                 color = SkySoft,
                                 shape = RoundedCornerShape(8.dp)
@@ -452,16 +480,19 @@ fun EntryScreen(
                             expanded = placeMenuExpanded,
                             onExpandedChange = { placeMenuExpanded = !placeMenuExpanded }
                         ) {
-                            val displayName = currentBuilding?.let { b ->
-                                val prefix = when (b.type) {
-                                    "society" -> "🏘️ "
-                                    "shop" -> "🏪 "
-                                    else -> "🏢 "
+                            val displayName = when {
+                                showNewSocietyForm -> "➕ નવી સોસાયટી ઉમેરો"
+                                showNewBuildingForm -> if (activeLine == AppConstants.LINE_GOLDEN) "➕ નવું બિલ્ડિંગ / દુકાન ઉમેરો" else "➕ નવું બિલ્ડિંગ ઉમેરો"
+                                currentBuilding != null -> {
+                                    val prefix = when (currentBuilding.type) {
+                                        "society" -> "🏘️ "
+                                        "shop" -> "🏪 "
+                                        else -> "🏢 "
+                                    }
+                                    "$prefix${currentBuilding.buildingName}"
                                 }
-                                "$prefix${b.buildingName}"
-                            } ?: if (showNewSocietyForm) "➕ નવી સોસાયટી ઉમેરો"
-                            else if (showNewBuildingForm) "➕ નવું બિલ્ડિંગ / દુકાન ઉમેરો"
-                            else "-- પસંદ કરો --"
+                                else -> "-- પસંદ કરો --"
+                            }
 
                             OutlinedTextField(
                                 value = displayName,
@@ -506,6 +537,7 @@ fun EntryScreen(
                                             onClick = {
                                                 showNewSocietyForm = true
                                                 showNewBuildingForm = false
+                                                showNewWingForm = false
                                                 placeMenuExpanded = false
                                             }
                                         )
@@ -521,6 +553,7 @@ fun EntryScreen(
                                         onClick = {
                                             showNewBuildingForm = true
                                             showNewSocietyForm = false
+                                            showNewWingForm = false
                                             placeMenuExpanded = false
                                         }
                                     )
@@ -707,8 +740,8 @@ fun EntryScreen(
                             }
                         }
 
-                        // Wing / Gali dropdown (for buildings AND societies; hidden for shops)
-                        if (currentBuilding != null && currentBuilding.type != "shop") {
+                        // Wing / Gali dropdown (hidden while adding a new building/society, and hidden for shops)
+                        if (!showNewSocietyForm && !showNewBuildingForm && currentBuilding != null && currentBuilding.type != "shop") {
                             val isSociety = currentBuilding.type == "society"
                             var wingExpanded by remember { mutableStateOf(false) }
                             val wings = remember(currentBuilding.wings) {
@@ -948,6 +981,23 @@ fun EntryScreen(
         // History Section
         if (mode == EntryMode.HISTORY) {
             item {
+                OutlinedButton(
+                    onClick = { mode = EntryMode.NONE },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("entry_history_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "પાછા જાઓ",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("પાછા", fontWeight = FontWeight.Bold)
+                }
+            }
+            item {
                 EntryHistorySection(
                     state = state,
                     onEditEntry = onStartEdit,
@@ -960,6 +1010,23 @@ fun EntryScreen(
 
         // Photo Generator Section
         if (mode == EntryMode.PHOTO) {
+            item {
+                OutlinedButton(
+                    onClick = { mode = EntryMode.NONE },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("entry_photo_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "પાછા જાઓ",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("પાછા", fontWeight = FontWeight.Bold)
+                }
+            }
             item {
                 LinePhotoSection(
                     state = state,
