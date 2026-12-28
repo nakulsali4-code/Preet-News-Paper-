@@ -1,9 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -86,9 +90,12 @@ import com.example.data.BannerTheme
 import com.example.data.BiometricAuthHelper
 import com.example.data.FontScaleOption
 import com.example.data.PersonalSettingsStore
+import com.example.data.SuvicharManager
 import com.example.data.UserAccount
 import com.example.data.UserSettings
 import com.example.data.WallpaperPreset
+import com.example.suvichar.SuvicharScreenOnService
+import com.example.suvichar.SuvicharWidgetProvider
 import com.example.ui.AppStrings
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CrimsonRed
@@ -141,6 +148,29 @@ fun SettingsScreen(
     var pwStatusMsg by remember(user.id) { mutableStateOf<Pair<String, Boolean>?>(null) }
     var fingerprintActive by remember(user.id, isFingerprintEnabled) { mutableStateOf(isFingerprintEnabled) }
     val biometricStatus = remember { BiometricAuthHelper.checkStatus(context) }
+    var screenOnSuvichar by remember { mutableStateOf(SuvicharManager.isScreenOnEnabled(context)) }
+    var hasNotifPermission by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else true
+        )
+    }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPermission = granted
+        if (granted && screenOnSuvichar) {
+            SuvicharScreenOnService.start(context)
+            SuvicharScreenOnService.postNotification(context)
+            onShowToast("સ્ક્રીન-ઓન સુવિચાર ચાલુ થઈ ગયો ✓", false)
+        } else if (!granted) {
+            onShowToast("નોટિફિકેશન પરવાનગી વગર લોક-સ્ક્રીન સુવિચાર નહીં દેખાય", true)
+        }
+    }
 
     // Zero-permission Android Photo Picker for custom personal wallpaper
     val photoPicker = rememberLauncherForActivityResult(
@@ -573,6 +603,82 @@ fun SettingsScreen(
                         .heightIn(min = 48.dp)
                 ) {
                     Text(AppStrings.saveQuoteBtn(lang), fontWeight = FontWeight.ExtraBold)
+                }
+
+                HorizontalDivider(color = SlateBorder)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
+                        Text(
+                            text = "સ્ક્રીન ઓન થાય ત્યારે આખો સુવિચાર બતાવો",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SlateText
+                        )
+                        Text(
+                            text = "નકુલ, પંકજ અને સંદીપ ત્રણેયમાં 1500+ સુવિચાર — ક્લિક વગર લોક-સ્ક્રીન પર આખો દેખાશે.",
+                            fontSize = 11.sp,
+                            color = SlateMuted
+                        )
+                    }
+                    Switch(
+                        checked = screenOnSuvichar,
+                        onCheckedChange = { enabled ->
+                            screenOnSuvichar = enabled
+                            SuvicharManager.setScreenOnEnabled(context, enabled)
+                            if (enabled) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    SuvicharScreenOnService.start(context)
+                                    SuvicharScreenOnService.postNotification(context)
+                                    SuvicharWidgetProvider.updateAll(context)
+                                    onShowToast("સ્ક્રીન-ઓન સુવિચાર ચાલુ ✓", false)
+                                }
+                            } else {
+                                SuvicharScreenOnService.stop(context)
+                                onShowToast("સ્ક્રીન-ઓન સુવિચાર બંધ", false)
+                            }
+                        },
+                        modifier = Modifier.testTag("settings_screen_on_suvichar_switch")
+                    )
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission && screenOnSuvichar) {
+                    OutlinedButton(
+                        onClick = { notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text("નોટિફિકેશન પરવાનગી આપો", fontWeight = FontWeight.Bold, color = CrimsonRed)
+                    }
+                } else if (screenOnSuvichar) {
+                    OutlinedButton(
+                        onClick = {
+                            val next = SuvicharManager.nextQuote(context, lang)
+                            SuvicharScreenOnService.start(context)
+                            SuvicharScreenOnService.postNotification(context, next)
+                            SuvicharWidgetProvider.updateAll(context, next)
+                            onShowToast("નવો આખો સુવિચાર લોક-સ્ક્રીન પર મોકલ્યો ✓", false)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_test_suvichar_button")
+                    ) {
+                        Text("નવો સુવિચાર લોક-સ્ક્રીન પર જુઓ", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

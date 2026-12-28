@@ -20,10 +20,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Newspaper
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,8 +45,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -74,7 +78,10 @@ fun DashboardScreen(
     state: AppUiState,
     onRefresh: () -> Unit,
     onEditEntry: (PaperEntry) -> Unit,
-    onDeleteEntry: (String) -> Unit
+    onDeleteEntry: (String) -> Unit,
+    suvicharQuote: String = "",
+    suvicharCount: Int = 1500,
+    onNextSuvichar: () -> Unit = {}
 ) {
     if (state.currentUser == null) return
     val db = state.db
@@ -101,7 +108,18 @@ fun DashboardScreen(
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Line & Paper Wise Total Table (topmost card)
+            // 0. Full Suvichar card on Home Screen (always readable in full without clicking)
+            if (suvicharQuote.isNotBlank()) {
+                item(key = "home_suvichar_card") {
+                    HomeSuvicharCard(
+                        quote = suvicharQuote,
+                        totalQuotes = suvicharCount,
+                        onNext = onNextSuvichar
+                    )
+                }
+            }
+
+            // 1. Line & Paper Wise Total Table (topmost data card)
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
@@ -564,3 +582,92 @@ private fun DashboardStatCard(
         }
     }
 }
+
+@Composable
+private fun HomeSuvicharCard(
+    quote: String,
+    totalQuotes: Int,
+    onNext: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_suvichar_card"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        border = BorderStroke(2.dp, CrimsonRed),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0xFFFFF8C5),
+                            Color(0xFFFFFDE7),
+                            Color(0xFFFFE082)
+                        )
+                    )
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = CrimsonRed,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "આજનો સુવિચાર",
+                        color = Color(0xFF991B1B),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Surface(
+                        color = Color(0xFF991B1B).copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "$totalQuotes+",
+                            color = Color(0xFF991B1B),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onNext,
+                    modifier = Modifier.testTag("home_suvichar_next_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "નવો સુવિચાર બતાવો",
+                        tint = Color(0xFF991B1B),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Text(
+                text = quote,
+                color = SlateText,
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+

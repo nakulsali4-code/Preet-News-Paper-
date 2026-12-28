@@ -18,4 +18,5 @@
     <string name="cd_time">Pick time</string>
     <string name="cd_lock">Toggle password visibility</string>
     <string name="cd_notes">Owner notes and reminders</string>
+    <string name="suvichar_widget_desc">દર વખતે આખો સુવિચાર હોમ સ્ક્રીન પર જુઓ</string>
 </resources>

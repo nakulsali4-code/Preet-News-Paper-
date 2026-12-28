@@ -75,8 +75,11 @@ import com.example.R
 import com.example.data.AppConstants
 import com.example.data.BannerTheme
 import com.example.data.BiometricAuthHelper
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.PersonalPasswordStore
 import com.example.data.PersonalSettingsStore
+import com.example.data.SuvicharManager
+import com.example.suvichar.SuvicharWidgetProvider
 import com.example.ui.AppStrings
 import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.EmeraldGreen
@@ -158,13 +161,15 @@ fun LoginScreen(
         PersonalSettingsStore.load(context, selectedAccount.id)
     }
     val lang = personalSettings.language
-    val quotesList = remember(lang) { AppStrings.quotes(lang).shuffled() }
-    var quoteIndex by remember(lang) { mutableStateOf(0) }
+    val liveQuote by SuvicharManager.currentQuoteFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(lang) {
+        SuvicharManager.ensureInitialized(context, lang)
+    }
     var quoteOverridden by remember(personalSettings.customQuote) { mutableStateOf(false) }
     val quote = if (personalSettings.customQuote.isNotBlank() && !quoteOverridden) {
         personalSettings.customQuote
     } else {
-        quotesList[quoteIndex % quotesList.size]
+        liveQuote.ifBlank { SuvicharManager.getCurrentQuote(context, lang) }
     }
     val previewIcon = if (LocalInspectionMode.current) {
         painterResource(R.drawable.ic_launcher_art_v2_1798257973446)
@@ -254,9 +259,8 @@ fun LoginScreen(
                     val isLightBanner = personalSettings.bannerTheme == BannerTheme.ELECTRIC_YELLOW
                     Surface(
                         onClick = {
-                            if (quotesList.size > 1) {
-                                quoteIndex = (quoteIndex + 1) % quotesList.size
-                            }
+                            val next = SuvicharManager.nextQuote(context, lang)
+                            SuvicharWidgetProvider.updateAll(context, next)
                             quoteOverridden = true
                         },
                         shape = RoundedCornerShape(14.dp),

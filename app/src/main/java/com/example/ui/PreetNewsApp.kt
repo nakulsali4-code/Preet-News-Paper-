@@ -1,5 +1,10 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -94,9 +99,13 @@ import com.example.data.BannerTheme
 import com.example.data.BusinessLogic
 import com.example.data.PersonalPasswordStore
 import com.example.data.PersonalSettingsStore
+import androidx.core.content.ContextCompat
+import com.example.data.SuvicharManager
 import com.example.data.UpdateCheckResult
 import com.example.data.UserSettings
 import com.example.data.isCreatorEmail
+import com.example.suvichar.SuvicharScreenOnService
+import com.example.suvichar.SuvicharWidgetProvider
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.onGoogleIdPickerClicked
 import com.example.ui.auth.onGoogleSignInClicked
@@ -104,6 +113,7 @@ import com.example.ui.auth.signOutGoogle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.ApprovedEmailsDialog
 import com.example.ui.components.ForceUpdateScreen
 import com.example.ui.components.UpdateCheckDialog
@@ -132,6 +142,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.ui.theme.RichRainbowColors
 import com.example.ui.theme.SlateBg
@@ -401,33 +412,65 @@ fun PreetNewsApp(
     var showSettings by remember { mutableStateOf(false) }
 
     val lang = userSettings.language
-    val quotesList = remember(lang) { AppStrings.quotes(lang) }
-    var quoteDeck by remember(lang) { mutableStateOf(quotesList.shuffled()) }
-    var quoteIndex by remember(lang) { mutableIntStateOf(0) }
+    val suvicharTotal = remember(lang) { SuvicharManager.totalQuotesCount(context, lang) }
+    val liveQuote by SuvicharManager.currentQuoteFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(lang, currentUser.id) {
+        SuvicharManager.ensureInitialized(context, lang)
+    }
+
+    // Request notification permission once on Android 13+ so full Suvichar appears on lock screen on every screen-on (for ALL 3 staff).
+    var notifPrompted by remember(currentUser.id) { mutableStateOf(false) }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && SuvicharManager.isScreenOnEnabled(context)) {
+            SuvicharScreenOnService.start(context)
+            SuvicharScreenOnService.postNotification(context)
+        }
+    }
+    LaunchedEffect(currentUser.id) {
+        if (SuvicharManager.isScreenOnEnabled(context)) {
+            val hasNotifPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else true
+            if (hasNotifPerm) {
+                SuvicharScreenOnService.start(context)
+                SuvicharScreenOnService.postNotification(context)
+            } else if (!notifPrompted) {
+                notifPrompted = true
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
+    }
+
     var quoteOverriddenByRefresh by remember(userSettings.customQuote) {
         mutableStateOf(false)
     }
     val nextQuote: () -> Unit = {
-        if (quoteDeck.size > 1) {
-            if (quoteIndex + 1 < quoteDeck.size) {
-                quoteIndex += 1
-            } else {
-                val lastShown = quoteDeck.lastOrNull()
-                val reshuffled = quotesList.shuffled().toMutableList()
-                if (lastShown != null && reshuffled.firstOrNull() == lastShown && reshuffled.size > 1) {
-                    val swap = reshuffled.removeAt(0)
-                    reshuffled.add(swap)
-                }
-                quoteDeck = reshuffled
-                quoteIndex = 0
-            }
-        }
+        val next = SuvicharManager.nextQuote(context, lang)
         quoteOverriddenByRefresh = true
+        if (SuvicharManager.isScreenOnEnabled(context)) {
+            SuvicharScreenOnService.postNotification(context, next)
+        }
+        SuvicharWidgetProvider.updateAll(context, next)
     }
     val dailyQuote = if (userSettings.customQuote.isNotBlank() && !quoteOverriddenByRefresh) {
         userSettings.customQuote
     } else {
-        quoteDeck[quoteIndex % quoteDeck.size]
+        liveQuote.ifBlank { SuvicharManager.getCurrentQuote(context, lang) }
+    }
+    LaunchedEffect(dailyQuote) {
+        if (dailyQuote.isNotBlank()) {
+            if (SuvicharManager.isScreenOnEnabled(context)) {
+                SuvicharScreenOnService.postNotification(context, dailyQuote)
+            }
+            SuvicharWidgetProvider.updateAll(context, dailyQuote)
+        }
     }
 
     val baseDensity = LocalDensity.current
@@ -623,7 +666,10 @@ fun PreetNewsApp(
                                         viewModel.refreshNow()
                                     },
                                     onEditEntry = viewModel::startEditingEntry,
-                                    onDeleteEntry = viewModel::deleteEntry
+                                    onDeleteEntry = viewModel::deleteEntry,
+                                    suvicharQuote = dailyQuote,
+                                    suvicharCount = suvicharTotal,
+                                    onNextSuvichar = nextQuote
                                 )
 
                                 AppTab.ENTRY -> EntryScreen(
@@ -967,11 +1013,11 @@ private fun PositiveQuoteBanner(
                 Text(
                     text = quote,
                     color = textColor,
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
