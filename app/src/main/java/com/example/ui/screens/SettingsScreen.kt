@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -94,9 +95,11 @@ import com.example.data.SuvicharManager
 import com.example.data.UserAccount
 import com.example.data.UserSettings
 import com.example.data.WallpaperPreset
+import com.example.data.WhatsAppTargetStore
 import com.example.suvichar.SuvicharScreenOnService
 import com.example.suvichar.SuvicharWidgetProvider
 import com.example.ui.AppStrings
+import com.example.ui.components.WhatsAppTargetDialog
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.EmeraldDark
@@ -149,6 +152,8 @@ fun SettingsScreen(
     var fingerprintActive by remember(user.id, isFingerprintEnabled) { mutableStateOf(isFingerprintEnabled) }
     val biometricStatus = remember { BiometricAuthHelper.checkStatus(context) }
     var screenOnSuvichar by remember { mutableStateOf(SuvicharManager.isScreenOnEnabled(context)) }
+    var showWhatsAppTargetDialog by remember { mutableStateOf(false) }
+    var whatsAppTargetConfig by remember { mutableStateOf(WhatsAppTargetStore.load(context)) }
     var hasNotifPermission by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1012,7 +1017,52 @@ fun SettingsScreen(
             }
         }
 
+        // 5b. WhatsApp Target Number / Group Card
+        item {
+            SettingsCard(
+                icon = Icons.Rounded.Send,
+                title = "WhatsApp નંબર / ગ્રુપ",
+                accent = EmeraldDark
+            ) {
+                Text(
+                    text = "હાલનું ટાર્ગેટ: ${whatsAppTargetConfig.summaryGu()}",
+                    color = SlateText,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "એન્ટ્રી સેવ કરતી વખતે કે WhatsApp બટન દબાવતા મેસેજ સીધો અહીં જશે.",
+                    color = SlateMuted,
+                    fontSize = 11.sp
+                )
+                Button(
+                    onClick = { showWhatsAppTargetDialog = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_whatsapp_target_button")
+                ) {
+                    Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("નંબર અથવા ગ્રુપ પસંદ કરો", fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+
         item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+
+    if (showWhatsAppTargetDialog) {
+        WhatsAppTargetDialog(
+            onDismiss = { showWhatsAppTargetDialog = false },
+            onSaved = { updated ->
+                whatsAppTargetConfig = updated
+                showWhatsAppTargetDialog = false
+            },
+            onShowToast = onShowToast
+        )
     }
 }
 

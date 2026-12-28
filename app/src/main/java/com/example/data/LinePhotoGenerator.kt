@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -18,34 +19,68 @@ import com.example.R
 import java.io.File
 import java.io.FileOutputStream
 
+data class GeneratedLinePhoto(
+    val id: String,
+    val title: String,
+    val bitmap: Bitmap
+)
+
 object LinePhotoGenerator {
 
     private val catHexColors = mapOf(
-        "GJ" to Color.parseColor("#DC2626"),
-        "DB" to Color.parseColor("#2563EB"),
-        "S" to Color.parseColor("#16A34A"),
+        "GJ" to Color.parseColor("#111827"), // Black
+        "DB" to Color.parseColor("#2563EB"), // Blue
+        "S" to Color.parseColor("#DC2626"),  // Red
         "TIMES" to Color.parseColor("#7C3AED"),
         "ET" to Color.parseColor("#EA580C"),
         "MITR" to Color.parseColor("#0D9488")
     )
 
     private val wingPalette = listOf(
-        Color.parseColor("#1D4ED8"),
-        Color.parseColor("#15803D"),
-        Color.parseColor("#B45309"),
-        Color.parseColor("#7E22CE"),
-        Color.parseColor("#BE123C"),
-        Color.parseColor("#0F766E")
+        Color.parseColor("#1D4ED8"), // Blue
+        Color.parseColor("#15803D"), // Green
+        Color.parseColor("#B45309"), // Amber
+        Color.parseColor("#7E22CE"), // Purple
+        Color.parseColor("#BE123C"), // Rose
+        Color.parseColor("#0F766E")  // Teal
+    )
+
+    // Full tinted background colors matching each wing
+    private val wingBgPalette = listOf(
+        Color.parseColor("#DBEAFE"), // Light Blue
+        Color.parseColor("#DCFCE7"), // Light Green
+        Color.parseColor("#FEF3C7"), // Light Amber
+        Color.parseColor("#F3E8FF"), // Light Purple
+        Color.parseColor("#FFE4E6"), // Light Rose
+        Color.parseColor("#CCFBF1")  // Light Teal
+    )
+
+    private val wingZebraPalette = listOf(
+        Color.parseColor("#EFF6FF"),
+        Color.parseColor("#F0FDF4"),
+        Color.parseColor("#FFFBEB"),
+        Color.parseColor("#FAF5FF"),
+        Color.parseColor("#FFF1F2"),
+        Color.parseColor("#F0FDFA")
     )
 
     private sealed class PhotoBlock(val height: Float) {
         data class BuildingBox(val name: String) : PhotoBlock(66f)
-        data class WingBand(val text: String, val color: Int) : PhotoBlock(46f)
-        data class HouseTableHeader(val firstColLabel: String = "મકાન નં.") : PhotoBlock(42f)
-        data class HouseRow(val house: String, val papers: List<String>, val zebra: Boolean) : PhotoBlock(46f)
-        data class TotalTable(val title: String, val items: List<Pair<String, Int>>, val grandStyle: Boolean) :
-            PhotoBlock(if (grandStyle) 134f else 116f)
-        data class Gap(val size: Float) : PhotoBlock(size)
+        data class WingBand(val text: String, val color: Int, val bgColor: Int) : PhotoBlock(46f)
+        data class HouseTableHeader(val firstColLabel: String = "મકાન નં.", val bgColor: Int = Color.parseColor("#E2E8F0")) : PhotoBlock(42f)
+        data class HouseRow(
+            val house: String,
+            val papers: List<String>,
+            val bgColor: Int,
+            val frameColor: Int? = null
+        ) : PhotoBlock(46f)
+        data class TotalTable(
+            val title: String,
+            val items: List<Pair<String, Int>>,
+            val grandStyle: Boolean,
+            val sectionBgColor: Int? = null
+        ) : PhotoBlock(if (grandStyle) 134f else 116f)
+        data class Gap(val size: Float, val bgColor: Int? = null) : PhotoBlock(size)
     }
 
     private fun centeredBaseline(top: Float, boxH: Float, paint: Paint): Float {
@@ -53,10 +88,6 @@ object LinePhotoGenerator {
         return top + (boxH - (fm.ascent + fm.descent)) / 2f
     }
 
-    /**
-     * Returns ONLY paper categories that currently have at least 1 active copy (> 0).
-     * Papers with 0 active copies are strictly excluded from the photo.
-     */
     private fun activeCategoryCounts(list: List<ActiveHousePapers>): List<Pair<String, Int>> {
         return AppConstants.PAPER_CATEGORIES.mapNotNull { cat ->
             val count = list.count { cat in it.papers }
@@ -64,22 +95,90 @@ object LinePhotoGenerator {
         }
     }
 
+    /**
+     * When targetBuildingId is null (full line), generates SEPARATE Bitmap photos —
+     * one per building, one per society, and one per shop (never merged into one image).
+     */
+    fun generatePhotos(
+        context: Context,
+        db: AppDatabase,
+        lineName: String,
+        targetBuildingId: String?
+    ): List<GeneratedLinePhoto> {
+        if (targetBuildingId != null) {
+            val pl = db.buildings.firstOrNull { it.buildingId == targetBuildingId }
+            val prefix = when (pl?.type) {
+                "society" -> "🏘️ "
+                "shop" -> "🏪 "
+                else -> "🏢 "
+            }
+            val title = if (pl != null) "$prefix${pl.buildingName}" else lineName
+            return listOf(
+                GeneratedLinePhoto(
+                    id = targetBuildingId,
+                    title = title,
+                    bitmap = generateBitmap(context, db, lineName, targetBuildingId)
+                )
+            )
+        }
+
+        val lineEntries = db.paperEntries.filter { it.lineName == lineName }
+        val preserveIds = BusinessLogic.preserveOrderBuildingIds(db)
+        val activeAll = BusinessLogic.computeActiveHouseMap(
+            entries = lineEntries,
+            preserveOrderBuildingIds = preserveIds,
+            customHouseOrder = db.customHouseOrder
+        )
+        val orderedIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
+            .filter { bid -> activeAll.any { it.buildingId == bid } }
+
+        if (orderedIds.isEmpty()) {
+            return listOf(
+                GeneratedLinePhoto(
+                    id = lineName,
+                    title = lineName,
+                    bitmap = generateBitmap(context, db, lineName, null)
+                )
+            )
+        }
+
+        return orderedIds.map { bid ->
+            val pl = db.buildings.firstOrNull { it.buildingId == bid }
+            val nm = pl?.buildingName ?: activeAll.firstOrNull { it.buildingId == bid }?.buildingName.orEmpty()
+            val prefix = when (pl?.type) {
+                "society" -> "🏘️ "
+                "shop" -> "🏪 "
+                else -> "🏢 "
+            }
+            GeneratedLinePhoto(
+                id = bid,
+                title = "$prefix$nm",
+                bitmap = generateBitmap(context, db, lineName, bid)
+            )
+        }
+    }
+
     fun generateBitmap(
         context: Context,
         db: AppDatabase,
         lineName: String,
-        targetBuildingId: String? // null = full line
+        targetBuildingId: String?
     ): Bitmap {
         val entries = db.paperEntries.filter {
             it.lineName == lineName && (targetBuildingId == null || it.buildingId == targetBuildingId)
         }
         val preserveIds = BusinessLogic.preserveOrderBuildingIds(db)
-        val activeAll = BusinessLogic.computeActiveHouseMap(entries, preserveOrderBuildingIds = preserveIds)
+        val activeAll = BusinessLogic.computeActiveHouseMap(
+            entries = entries,
+            preserveOrderBuildingIds = preserveIds,
+            customHouseOrder = db.customHouseOrder
+        )
 
         val blocks = mutableListOf<PhotoBlock>()
-        // Exact line order: first-entered place appears first (Building -> Society -> Shop in exact entered sequence)
         val bldgIds = BusinessLogic.orderedPlaceIdsForLine(db, entries)
             .filter { bid -> activeAll.any { it.buildingId == bid } }
+
+        var globalWingIdx = 0
 
         for (bid in bldgIds) {
             val hs = activeAll.filter { it.buildingId == bid }
@@ -90,11 +189,11 @@ object LinePhotoGenerator {
                 "shop" -> "દુકાન: "
                 else -> "બિલ્ડિંગ: "
             }
-            // Building / Society / Shop name box directly below PREET NEWS PAPER header
             blocks.add(PhotoBlock.BuildingBox("$prefix$nm"))
 
             val isSociety = pl?.type == "society"
             val isShop = pl?.type == "shop"
+            val hasCustomOrder = !db.customHouseOrder[bid].isNullOrEmpty()
             val houseGroups = hs.map { BusinessLogic.wingOfHouse(it.houseNumber) }
             val contiguousByGroup = run {
                 val seen = mutableSetOf<String>()
@@ -111,35 +210,44 @@ object LinePhotoGenerator {
             }
 
             if (isShop) {
-                blocks.add(PhotoBlock.HouseTableHeader("દુકાનનું નામ"))
+                val bgCol = Color.parseColor("#ECFDF5")
+                val zebraCol = Color.parseColor("#F0FDF4")
+                blocks.add(PhotoBlock.HouseTableHeader("દુકાનનું નામ", bgColor = Color.parseColor("#A7F3D0")))
                 hs.forEachIndexed { idx, h ->
                     val activePapers = h.papers.filter { it in AppConstants.PAPER_CATEGORIES }
                     if (activePapers.isNotEmpty()) {
-                        blocks.add(PhotoBlock.HouseRow(h.houseNumber.ifBlank { nm }, activePapers, zebra = idx % 2 == 1))
+                        blocks.add(PhotoBlock.HouseRow(h.houseNumber.ifBlank { nm }, activePapers, bgColor = if (idx % 2 == 1) zebraCol else bgCol, frameColor = Color.parseColor("#059669")))
                     }
                 }
                 blocks.add(PhotoBlock.Gap(10f))
-            } else if (isSociety && !contiguousByGroup) {
-                // Interleaved gali entries: keep exact entered sequence without regrouping
-                blocks.add(PhotoBlock.HouseTableHeader())
+            } else if ((isSociety || hasCustomOrder) && !contiguousByGroup) {
+                // Interleaved gali / manually reordered entries: preserve exact saved order
+                val bgCol = Color.parseColor("#FEF3C7")
+                val zebraCol = Color.parseColor("#FFFBEB")
+                blocks.add(PhotoBlock.HouseTableHeader(bgColor = Color.parseColor("#FDE68A")))
                 hs.forEachIndexed { idx, h ->
                     val activePapers = h.papers.filter { it in AppConstants.PAPER_CATEGORIES }
                     if (activePapers.isNotEmpty()) {
                         val w = BusinessLogic.wingOfHouse(h.houseNumber)
-                        val displayHouse = if (w.isNotEmpty()) {
+                        val displayHouse = if (isSociety && w.isNotEmpty()) {
                             "${BusinessLogic.formatGroupLabel(w, true)} - ${BusinessLogic.stripGroupPrefix(h.houseNumber, w)}"
                         } else h.houseNumber
-                        blocks.add(PhotoBlock.HouseRow(displayHouse, activePapers, zebra = idx % 2 == 1))
+                        blocks.add(PhotoBlock.HouseRow(displayHouse, activePapers, bgColor = if (idx % 2 == 1) zebraCol else bgCol, frameColor = Color.parseColor("#D97706")))
                     }
                 }
                 blocks.add(PhotoBlock.Gap(10f))
             } else {
                 val wings = houseGroups
                     .distinct()
-                    .let { list -> if (isSociety) list else list.sortedWith(BusinessLogic::compareGroupCodes) }
+                    .let { list -> if (isSociety || hasCustomOrder) list else list.sortedWith(BusinessLogic::compareGroupCodes) }
                 val hasMultipleWings = wings.size > 1 || wings.firstOrNull()?.isNotEmpty() == true
 
-                wings.forEachIndexed { wi, w ->
+                wings.forEach { w ->
+                    val paletteIdx = globalWingIdx++ % wingPalette.size
+                    val accentCol = wingPalette[paletteIdx]
+                    val wingBg = wingBgPalette[paletteIdx]
+                    val wingZebra = wingZebraPalette[paletteIdx]
+
                     val wh = hs.filter { BusinessLogic.wingOfHouse(it.houseNumber) == w }
                     if (hasMultipleWings) {
                         val bandText = when {
@@ -147,14 +255,9 @@ object LinePhotoGenerator {
                             isSociety -> BusinessLogic.formatGroupLabel(w, true)
                             else -> "WING $w"
                         }
-                        blocks.add(
-                            PhotoBlock.WingBand(
-                                text = bandText,
-                                color = wingPalette[wi % wingPalette.size]
-                            )
-                        )
+                        blocks.add(PhotoBlock.WingBand(text = bandText, color = accentCol, bgColor = wingBg))
                     }
-                    blocks.add(PhotoBlock.HouseTableHeader())
+                    blocks.add(PhotoBlock.HouseTableHeader(bgColor = wingBg))
                     wh.forEachIndexed { idx, h ->
                         val activePapers = h.papers.filter { it in AppConstants.PAPER_CATEGORIES }
                         if (activePapers.isNotEmpty()) {
@@ -164,10 +267,16 @@ object LinePhotoGenerator {
                             } else {
                                 h.houseNumber
                             }
-                            blocks.add(PhotoBlock.HouseRow(displayHouse, activePapers, zebra = idx % 2 == 1))
+                            blocks.add(
+                                PhotoBlock.HouseRow(
+                                    house = displayHouse,
+                                    papers = activePapers,
+                                    bgColor = if (idx % 2 == 1) wingZebra else wingBg,
+                                    frameColor = accentCol
+                                )
+                            )
                         }
                     }
-                    // Wing / Gali subtotal table (only if building/society has wings/galis)
                     if (hasMultipleWings) {
                         val wingItems = activeCategoryCounts(wh)
                         if (wingItems.isNotEmpty()) {
@@ -176,27 +285,18 @@ object LinePhotoGenerator {
                                 isSociety -> "${BusinessLogic.formatGroupLabel(w, true)} કુલ"
                                 else -> "WING $w કુલ"
                             }
-                            blocks.add(PhotoBlock.Gap(8f))
-                            blocks.add(PhotoBlock.TotalTable(wLabel, wingItems, grandStyle = false))
+                            blocks.add(PhotoBlock.Gap(8f, bgColor = wingBg))
+                            blocks.add(PhotoBlock.TotalTable(wLabel, wingItems, grandStyle = false, sectionBgColor = wingBg))
                         }
                     }
-                    blocks.add(PhotoBlock.Gap(10f))
+                    blocks.add(PhotoBlock.Gap(14f))
                 }
             }
 
-            // Building Total Table (at the end of each building/society/shop)
             val bldgItems = activeCategoryCounts(hs)
             if (bldgItems.isNotEmpty()) {
-                blocks.add(PhotoBlock.TotalTable("કુલ ($nm)", bldgItems, grandStyle = (targetBuildingId != null)))
-                blocks.add(PhotoBlock.Gap(16f))
-            }
-        }
-
-        // Grand Total Table at the very bottom for full-line photos
-        if (targetBuildingId == null && activeAll.isNotEmpty()) {
-            val grandItems = activeCategoryCounts(activeAll)
-            if (grandItems.isNotEmpty()) {
-                blocks.add(PhotoBlock.TotalTable("કુલ ચાલુ પેપર ($lineName)", grandItems, grandStyle = true))
+                blocks.add(PhotoBlock.TotalTable("કુલ ($nm)", bldgItems, grandStyle = true))
+                blocks.add(PhotoBlock.Gap(12f))
             }
         }
 
@@ -207,7 +307,7 @@ object LinePhotoGenerator {
         val headerBoxHeight = 106f
         val contentStartY = headerBoxTop + headerBoxHeight + 18f
         val contentHeight = if (blocks.isEmpty()) 90f else blocks.sumOf { it.height.toDouble() }.toFloat()
-        val height = (contentStartY + contentHeight + 34f).toInt().coerceAtLeast(280)
+        val height = (contentStartY + contentHeight + 30f).toInt().coerceAtLeast(280)
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -216,7 +316,10 @@ object LinePhotoGenerator {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
-        canvas.drawColor(Color.WHITE)
+        // If a single building with a single wing is generated, tint the entire outer page gently to match that wing!
+        val distinctWingBgs = blocks.filterIsInstance<PhotoBlock.WingBand>().map { it.bgColor }.distinct()
+        val pageBg = if (distinctWingBgs.size == 1) distinctWingBgs.first() else Color.WHITE
+        canvas.drawColor(pageBg)
 
         // 1. TOP BOX: PREET NEWS PAPER
         val headerRect = RectF(pad, headerBoxTop, width - pad, headerBoxTop + headerBoxHeight)
@@ -252,9 +355,13 @@ object LinePhotoGenerator {
 
         for (b in blocks) {
             when (b) {
-                is PhotoBlock.Gap -> Unit
+                is PhotoBlock.Gap -> {
+                    b.bgColor?.let { bg ->
+                        paint.color = bg
+                        canvas.drawRect(0f, y, width.toFloat(), y + b.height, paint)
+                    }
+                }
 
-                // 2. Building / Society Name Box
                 is PhotoBlock.BuildingBox -> {
                     val box = RectF(pad, y + 4f, width - pad, y + b.height - 6f)
                     paint.color = Color.parseColor("#EFF6FF")
@@ -272,10 +379,14 @@ object LinePhotoGenerator {
                 }
 
                 is PhotoBlock.WingBand -> {
+                    // Full-width tinted background strip behind each wing band
+                    paint.color = b.bgColor
+                    canvas.drawRect(0f, y - 4f, width.toFloat(), y + b.height, paint)
+
                     paint.color = b.color
                     canvas.drawRect(pad, y, width - pad, y + b.height, paint)
-                    strokePaint.color = borderColor
-                    strokePaint.strokeWidth = 2f
+                    strokePaint.color = b.color
+                    strokePaint.strokeWidth = 2.5f
                     canvas.drawRect(pad, y, width - pad, y + b.height, strokePaint)
 
                     paint.color = Color.WHITE
@@ -284,10 +395,12 @@ object LinePhotoGenerator {
                     canvas.drawText(b.text, pad + 18f, centeredBaseline(y, b.height, paint), paint)
                 }
 
-                // 3. House & Paper Category Table Header
                 is PhotoBlock.HouseTableHeader -> {
+                    paint.color = b.bgColor
+                    canvas.drawRect(0f, y, width.toFloat(), y + b.height, paint)
+
                     val rect = RectF(pad, y, width - pad, y + b.height)
-                    paint.color = Color.parseColor("#E2E8F0")
+                    paint.color = b.bgColor
                     canvas.drawRect(rect, paint)
                     strokePaint.color = borderColor
                     strokePaint.strokeWidth = 2f
@@ -303,10 +416,14 @@ object LinePhotoGenerator {
                 }
 
                 is PhotoBlock.HouseRow -> {
+                    // Tint entire full-width strip behind the row to give each wing a complete distinct background!
+                    paint.color = b.bgColor
+                    canvas.drawRect(0f, y, width.toFloat(), y + b.height, paint)
+
                     val rect = RectF(pad, y, width - pad, y + b.height)
-                    paint.color = if (b.zebra) Color.parseColor("#F8FAFC") else Color.WHITE
+                    paint.color = b.bgColor
                     canvas.drawRect(rect, paint)
-                    strokePaint.color = Color.parseColor("#94A3B8")
+                    strokePaint.color = b.frameColor ?: Color.parseColor("#94A3B8")
                     strokePaint.strokeWidth = 1.5f
                     canvas.drawRect(rect, strokePaint)
                     canvas.drawLine(pad + houseColW, y, pad + houseColW, y + b.height, strokePaint)
@@ -317,7 +434,6 @@ object LinePhotoGenerator {
                     paint.typeface = boldFont
                     canvas.drawText(b.house, pad + 18f, centeredBaseline(y, b.height, paint), paint)
 
-                    // Colored paper category badges inside cell
                     var px = pad + houseColW + 16f
                     paint.textSize = 22f
                     for (cat in b.papers) {
@@ -331,15 +447,17 @@ object LinePhotoGenerator {
                     }
                 }
 
-                // 4. Total Table (ONLY active paper categories with count > 0 + TOTAL column)
                 is PhotoBlock.TotalTable -> {
+                    b.sectionBgColor?.let { sbg ->
+                        paint.color = sbg
+                        canvas.drawRect(0f, y, width.toFloat(), y + b.height + 6f, paint)
+                    }
                     val titleH = if (b.grandStyle) 38f else 34f
                     val headerH = if (b.grandStyle) 40f else 36f
                     val valueH = (b.height - titleH - headerH - 2f).coerceAtLeast(44f)
-                    val colCount = b.items.size + 1 // active categories + TOTAL column
+                    val colCount = b.items.size + 1
                     val colW = innerW / colCount.toFloat()
 
-                    // Title strip
                     paint.color = if (b.grandStyle) Color.parseColor("#0A355C") else Color.parseColor("#334155")
                     canvas.drawRect(pad, y, width - pad, y + titleH, paint)
                     paint.color = if (b.grandStyle) Color.parseColor("#FCD34D") else Color.WHITE
@@ -352,18 +470,15 @@ object LinePhotoGenerator {
                     val vy = hy + headerH
                     val sumAll = b.items.sumOf { it.second }
 
-                    // Active Paper columns
                     b.items.forEachIndexed { idx, (cat, count) ->
                         val cx = pad + idx * colW
                         val catCol = catHexColors[cat] ?: Color.parseColor("#0F4C81")
-                        // Header cell
                         paint.color = catCol
                         canvas.drawRect(cx, hy, cx + colW, vy, paint)
                         paint.color = Color.WHITE
                         paint.textSize = 22f
                         canvas.drawText(cat, cx + colW / 2f, centeredBaseline(hy, headerH, paint), paint)
 
-                        // Value cell
                         paint.color = Color.WHITE
                         canvas.drawRect(cx, vy, cx + colW, vy + valueH, paint)
                         paint.color = catCol
@@ -376,7 +491,6 @@ object LinePhotoGenerator {
                         canvas.drawRect(cx, vy, cx + colW, vy + valueH, strokePaint)
                     }
 
-                    // Final TOTAL column
                     val tx = pad + b.items.size * colW
                     paint.color = Color.parseColor("#0F172A")
                     canvas.drawRect(tx, hy, tx + colW, vy, paint)
@@ -406,9 +520,9 @@ object LinePhotoGenerator {
     }
 
     fun shareBitmap(context: Context, bitmap: Bitmap, title: String = "લાઇન લિસ્ટ") {
-        val dir = File(context.cacheDir, "shared_images")
-        dir.mkdirs()
-        val file = File(dir, "preet_line_list.png")
+        val dir = File(context.cacheDir, "shared_images").apply { mkdirs() }
+        val safeName = title.replace(Regex("[^A-Za-z0-9_]"), "_").take(24).ifBlank { "list" }
+        val file = File(dir, "preet_${safeName}_${System.currentTimeMillis() % 10000}.png")
         FileOutputStream(file).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
@@ -416,6 +530,30 @@ object LinePhotoGenerator {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, title))
+    }
+
+    fun shareMultipleBitmaps(context: Context, photos: List<GeneratedLinePhoto>, title: String = "લાઇન લિસ્ટ ફોટા") {
+        if (photos.isEmpty()) return
+        if (photos.size == 1) {
+            shareBitmap(context, photos.first().bitmap, photos.first().title)
+            return
+        }
+        val dir = File(context.cacheDir, "shared_images").apply { mkdirs() }
+        val uris = ArrayList<Uri>()
+        photos.forEachIndexed { idx, p ->
+            val file = File(dir, "preet_line_${idx + 1}_${System.currentTimeMillis() % 10000}.png")
+            FileOutputStream(file).use { out ->
+                p.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            uris.add(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file))
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/png"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
             putExtra(Intent.EXTRA_TEXT, title)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

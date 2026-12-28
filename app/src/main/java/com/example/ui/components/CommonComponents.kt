@@ -95,27 +95,33 @@ fun PaperToggleChip(
     category: String,
     selected: Boolean,
     enabled: Boolean = true,
+    compact: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = paperCategoryColor(category)
     val bg = when {
-        selected -> EmeraldDark
-        else -> Color(0xFFE2E8F0)
+        selected -> accent
+        else -> Color(0xFFF1F5F9)
     }
     val textColor = when {
         selected -> Color.White
-        else -> Color(0xFF334155)
+        else -> accent
     }
+    val visualHeight = if (compact) 40.dp else 48.dp
 
     Surface(
         modifier = modifier
-            .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = if (compact) 48.dp else 50.dp)
+            .clip(RoundedCornerShape(if (compact) 9.dp else 12.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .testTag("paper_chip_$category"),
+            .testTag(if (compact) "paper_chip_side_$category" else "paper_chip_$category"),
         color = if (enabled) bg else bg.copy(alpha = 0.4f),
-        shape = RoundedCornerShape(12.dp)
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) Color(0xFF10B981) else accent.copy(alpha = 0.55f)
+        ),
+        shape = RoundedCornerShape(if (compact) 9.dp else 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -123,20 +129,20 @@ fun PaperToggleChip(
         ) {
             Box(
                 modifier = Modifier
-                    .width(8.dp)
-                    .height(52.dp)
-                    .background(accent)
+                    .width(if (compact) 5.dp else 8.dp)
+                    .height(visualHeight)
+                    .background(if (selected) Color(0xFF10B981) else accent)
             )
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = if (compact) 2.dp else 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = category,
+                    text = if (selected) "✓ $category" else category,
                     color = textColor,
-                    fontSize = 15.sp,
+                    fontSize = if (compact) 11.5.sp else 14.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1
                 )

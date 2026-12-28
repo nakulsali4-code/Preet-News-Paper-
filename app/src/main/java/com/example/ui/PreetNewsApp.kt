@@ -684,6 +684,8 @@ fun PreetNewsApp(
                                     onDeleteHouse = viewModel::deleteHouse,
                                     onGeneratePhoto = viewModel::generateLinePhoto,
                                     onClearPhoto = viewModel::clearGeneratedPhoto,
+                                    onReorderPlaces = viewModel::saveCustomPlaceOrder,
+                                    onReorderHouses = viewModel::saveCustomHouseOrder,
                                     onShowToast = viewModel::showToast
                                 )
 

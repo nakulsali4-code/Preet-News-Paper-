@@ -228,6 +228,8 @@ data class AppDatabase(
     val reminders: List<ReminderItem> = emptyList(),
     val ownerNotes: String = "",
     val nakulFullAccess: Boolean = false,
+    val customPlaceOrder: List<String> = emptyList(),
+    val customHouseOrder: Map<String, List<String>> = emptyMap(),
     val lineTotals: Map<String, List<Int>> = emptyMap(),
     val rawExtra: Map<String, Any?> = emptyMap()
 ) {
@@ -593,11 +595,21 @@ object DbJsonCodec {
             }
         }
 
+        val customPlaceOrder = obj.strList("customPlaceOrder")
+        val customHouseOrder = mutableMapOf<String, List<String>>()
+        obj.optJSONObject("customHouseOrder")?.let { ch ->
+            ch.keys().forEach { bid ->
+                val list = ch.strList(bid)
+                if (list.isNotEmpty()) customHouseOrder[bid] = list
+            }
+        }
+
         val knownKeys = setOf(
             "workers", "societies", "buildings", "customers", "paperStatus",
             "paperEntries", "paperRates", "monthlyBills", "customerPayments",
             "paymentAllocations", "personalAccounts", "reminders", "ownerReminders",
-            "ownerNotes", "nakulFullAccess", "lineTotals", "activeStaffId"
+            "ownerNotes", "nakulFullAccess", "customPlaceOrder", "customHouseOrder",
+            "lineTotals", "activeStaffId"
         )
         val extra = mutableMapOf<String, Any?>()
         obj.keys().forEach { k ->
@@ -621,6 +633,8 @@ object DbJsonCodec {
             reminders = reminders,
             ownerNotes = obj.str("ownerNotes"),
             nakulFullAccess = obj.optBoolean("nakulFullAccess", false),
+            customPlaceOrder = customPlaceOrder,
+            customHouseOrder = customHouseOrder,
             lineTotals = lineTotals,
             rawExtra = extra
         )
@@ -828,6 +842,16 @@ object DbJsonCodec {
         root.put("ownerReminders", JSONArray())
         root.put("ownerNotes", db.ownerNotes)
         root.put("nakulFullAccess", db.nakulFullAccess)
+        if (db.customPlaceOrder.isNotEmpty()) {
+            root.put("customPlaceOrder", db.customPlaceOrder.toJsonArray())
+        }
+        if (db.customHouseOrder.isNotEmpty()) {
+            root.put("customHouseOrder", JSONObject().apply {
+                db.customHouseOrder.forEach { (bid, houses) ->
+                    put(bid, houses.toJsonArray())
+                }
+            })
+        }
         return root
     }
 }

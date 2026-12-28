@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,16 +26,19 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -43,12 +47,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.BusinessLogic
 import com.example.data.LinePhotoGenerator
 import com.example.ui.AppUiState
 import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.RoyalNavy
 import com.example.ui.theme.SlateBorder
+import com.example.ui.theme.SlateMuted
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,7 +66,7 @@ fun LinePhotoSection(
 ) {
     val context = LocalContext.current
     val line = state.activeLine()
-    val places = remember(state.db.buildings, state.db.paperEntries, line) {
+    val places = remember(state.db.buildings, state.db.paperEntries, state.db.customPlaceOrder, line) {
         val lineEntries = state.db.paperEntries.filter { it.lineName == line }
         val orderIds = BusinessLogic.orderedPlaceIdsForLine(state.db, lineEntries)
         state.db.buildings
@@ -68,7 +74,7 @@ fun LinePhotoSection(
             .sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
     }
 
-    var targetBuildingId by remember { mutableStateOf<String?>(null) } // null = full line
+    var targetBuildingId by remember { mutableStateOf<String?>(null) } // null = full line (separate photos)
     var menuExpanded by remember { mutableStateOf(false) }
 
     Card(
@@ -91,7 +97,7 @@ fun LinePhotoSection(
                 onExpandedChange = { menuExpanded = !menuExpanded }
             ) {
                 val label = if (targetBuildingId == null) {
-                    "📋 આખી લાઇન"
+                    "📋 આખી લાઇન (અલગ-અલગ ફોટા)"
                 } else {
                     places.firstOrNull { it.buildingId == targetBuildingId }?.let { b ->
                         val p = when (b.type) {
@@ -100,7 +106,7 @@ fun LinePhotoSection(
                             else -> "🏢 "
                         }
                         "$p${b.buildingName}"
-                    } ?: "📋 આખી લાઇન"
+                    } ?: "📋 આખી લાઇન (અલગ-અલગ ફોટા)"
                 }
                 OutlinedTextField(
                     value = label,
@@ -117,7 +123,7 @@ fun LinePhotoSection(
                     onDismissRequest = { menuExpanded = false }
                 ) {
                     DropdownMenuItem(
-                        text = { Text("📋 આખી લાઇન", fontWeight = FontWeight.Bold) },
+                        text = { Text("📋 આખી લાઇન (બિલ્ડિંગ/સોસાયટી અલગ ફોટા)", fontWeight = FontWeight.Bold) },
                         onClick = {
                             targetBuildingId = null
                             menuExpanded = false
@@ -153,15 +159,13 @@ fun LinePhotoSection(
                 Text("ફોટો બનાવો", fontWeight = FontWeight.ExtraBold)
             }
 
-            state.generatedPhoto?.let { bitmap ->
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Generated line list photo",
-                    contentScale = ContentScale.FillWidth,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, SlateBorder, RoundedCornerShape(10.dp))
+            val photos = state.generatedPhotos
+            if (photos.size > 1) {
+                Text(
+                    text = "કુલ ${photos.size} અલગ-અલગ ફોટા તૈયાર થયા છે",
+                    color = EmeraldDark,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 12.sp
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -169,7 +173,7 @@ fun LinePhotoSection(
                 ) {
                     Button(
                         onClick = {
-                            LinePhotoGenerator.shareBitmap(context, bitmap, state.generatedPhotoTitle.ifBlank { "લાઇન લિસ્ટ" })
+                            LinePhotoGenerator.shareMultipleBitmaps(context, photos, "$line - બધા ફોટા")
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldDark),
                         shape = RoundedCornerShape(12.dp),
@@ -177,16 +181,22 @@ fun LinePhotoSection(
                             .weight(1f)
                             .heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Share", modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("શેર", fontWeight = FontWeight.Bold)
+                        Icon(Icons.Rounded.Share, contentDescription = "Share all", modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("બધા શેર કરો", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     Button(
                         onClick = {
-                            val fileName = "PREET_${BusinessLogic.todayIso()}_${System.currentTimeMillis() % 10000}"
-                            val saved = LinePhotoGenerator.saveBitmapToGallery(context, bitmap, fileName)
-                            if (saved) onShowToast("ગેલેરીમાં સેવ થયું ✔", false)
-                            else onShowToast("સેવ ન થયું", true)
+                            var okCount = 0
+                            val stamp = System.currentTimeMillis() % 10000
+                            photos.forEachIndexed { i, p ->
+                                val fileName = "PREET_${BusinessLogic.todayIso()}_${stamp}_${i + 1}"
+                                if (LinePhotoGenerator.saveBitmapToGallery(context, p.bitmap, fileName)) {
+                                    okCount++
+                                }
+                            }
+                            if (okCount == photos.size) onShowToast("બધા $okCount ફોટા ગેલેરીમાં સેવ થયા ✔", false)
+                            else onShowToast("$okCount/${photos.size} ફોટા સેવ થયા", true)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = RoyalNavy),
                         shape = RoundedCornerShape(12.dp),
@@ -194,9 +204,89 @@ fun LinePhotoSection(
                             .weight(1f)
                             .heightIn(min = 48.dp)
                     ) {
-                        Icon(Icons.Rounded.Download, contentDescription = "Download", modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("ડાઉનલોડ", fontWeight = FontWeight.Bold)
+                        Icon(Icons.Rounded.Download, contentDescription = "Download all", modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("બધા ડાઉનલોડ", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            photos.forEachIndexed { idx, photo ->
+                if (idx > 0) HorizontalDivider(color = SlateBorder)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Surface(
+                            color = Color(0xFFEFF6FF),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, RoyalNavy.copy(alpha = 0.3f))
+                        ) {
+                            Text(
+                                text = photo.title,
+                                color = RoyalNavy,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.5.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        if (photos.size > 1) {
+                            Text(
+                                text = "${idx + 1}/${photos.size}",
+                                color = SlateMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Image(
+                        bitmap = photo.bitmap.asImageBitmap(),
+                        contentDescription = "Generated photo ${photo.title}",
+                        contentScale = ContentScale.FillWidth,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, SlateBorder, RoundedCornerShape(10.dp))
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                LinePhotoGenerator.shareBitmap(context, photo.bitmap, photo.title)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldDark),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Share", modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("શેર", fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = {
+                                val fileName = "PREET_${BusinessLogic.todayIso()}_${idx + 1}_${System.currentTimeMillis() % 10000}"
+                                val saved = LinePhotoGenerator.saveBitmapToGallery(context, photo.bitmap, fileName)
+                                if (saved) onShowToast("${photo.title} ગેલેરીમાં સેવ થયું ✔", false)
+                                else onShowToast("સેવ ન થયું", true)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = RoyalNavy),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = "Download", modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("ડાઉનલોડ", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

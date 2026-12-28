@@ -9,7 +9,9 @@ import com.example.data.AppConstants
 import com.example.data.AppDatabase
 import com.example.data.Building
 import com.example.data.BusinessLogic
+import com.example.data.CustomOrderStore
 import com.example.data.Customer
+import com.example.data.GeneratedLinePhoto
 import com.example.data.LinePhotoGenerator
 import com.example.data.LocalCache
 import com.example.data.PaperEntry
@@ -63,6 +65,7 @@ data class AppUiState(
     val db: AppDatabase = AppDatabase(),
     val generatedPhoto: Bitmap? = null,
     val generatedPhotoTitle: String = "",
+    val generatedPhotos: List<GeneratedLinePhoto> = emptyList(),
     val editingEntry: PaperEntry? = null
 ) {
     fun allowedTabs(): List<AppTab> {
@@ -184,6 +187,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 authPassword = effectivePassword
                 saveLoginMeta(userId, effectivePassword)
                 val canSwitch = account.id == "STAFF03" && cached.db.nakulFullAccess
+                val mergedDb = CustomOrderStore.mergeInto(app, cached.db)
                 _uiState.update {
                     it.copy(
                         isLoggedIn = true,
@@ -191,7 +195,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         loginError = "",
                         currentUser = account,
                         syncVersion = cached.version,
-                        db = cached.db,
+                        db = mergedDb,
                         showLinePicker = canSwitch,
                         selectedOwnerLine = if (canSwitch) null else account.line,
                         currentTab = AppTab.DASHBOARD
@@ -509,10 +513,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val isNakul = prevState.currentUser?.id == "STAFF03"
                     val wasAllowed = prevState.db.nakulFullAccess
                     val nowAllowed = pulled.nakulFullAccess
-                    cache.save(u, res.value.version, pulled)
+                    val mergedPulled = CustomOrderStore.mergeInto(getApplication(), pulled)
+                    cache.save(u, res.value.version, mergedPulled)
                     _uiState.update { current ->
                         val curIsNakul = current.currentUser?.id == "STAFF03"
-                        val canNowSwitch = curIsNakul && pulled.nakulFullAccess
+                        val canNowSwitch = curIsNakul && mergedPulled.nakulFullAccess
                         val nextSelectedLine = if (curIsNakul && !canNowSwitch) {
                             AppConstants.LINE_SOCIETY
                         } else {
@@ -529,7 +534,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             current.currentTab
                         }
                         current.copy(
-                            db = pulled,
+                            db = mergedPulled,
                             syncVersion = res.value.version,
                             selectedOwnerLine = nextSelectedLine,
                             showLinePicker = nextShowPicker,
@@ -1179,20 +1184,59 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         showToast("$count મકાનના ${BusinessLogic.formatRupees(totalSum)} જમા થયા")
     }
 
+    // ==================== CUSTOM DRAG-AND-DROP ORDER ====================
+    fun saveCustomPlaceOrder(lineName: String, orderedIdsOnLine: List<String>) {
+        if (orderedIdsOnLine.isEmpty()) return
+        val app = getApplication<Application>()
+        mutateDb { db ->
+            val otherIds = db.customPlaceOrder.filter { it !in orderedIdsOnLine }
+            val merged = (orderedIdsOnLine + otherIds).distinct()
+            CustomOrderStore.savePlaceOrder(app, merged)
+            db.copy(customPlaceOrder = merged)
+        }
+        showToast("ક્રમ સેવ થઈ ગયો ✓")
+    }
+
+    fun saveCustomHouseOrder(buildingId: String, orderedHouses: List<String>) {
+        if (buildingId.isBlank() || orderedHouses.isEmpty()) return
+        val app = getApplication<Application>()
+        mutateDb { db ->
+            val existing = db.customHouseOrder[buildingId].orEmpty()
+            val remaining = existing.filter { it !in orderedHouses }
+            val updatedList = (orderedHouses + remaining).distinct()
+            val updatedMap = db.customHouseOrder + (buildingId to updatedList)
+            CustomOrderStore.saveHouseOrder(app, updatedMap)
+            db.copy(customHouseOrder = updatedMap)
+        }
+        showToast("મકાનનો ક્રમ સેવ થઈ ગયો ✓")
+    }
+
     // ==================== PHOTO GENERATOR ====================
     fun generateLinePhoto(lineName: String, targetBuildingId: String?) {
         viewModelScope.launch {
             val context = getApplication<Application>()
-            val bitmap = LinePhotoGenerator.generateBitmap(context, _uiState.value.db, lineName, targetBuildingId)
+            val photos = withContext(Dispatchers.Default) {
+                LinePhotoGenerator.generatePhotos(context, _uiState.value.db, lineName, targetBuildingId)
+            }
+            val first = photos.firstOrNull()
             val label = if (targetBuildingId == null) lineName else {
                 _uiState.value.db.buildings.firstOrNull { it.buildingId == targetBuildingId }?.buildingName ?: lineName
             }
-            _uiState.update { it.copy(generatedPhoto = bitmap, generatedPhotoTitle = label) }
+            _uiState.update {
+                it.copy(
+                    generatedPhoto = first?.bitmap,
+                    generatedPhotoTitle = label,
+                    generatedPhotos = photos
+                )
+            }
+            if (targetBuildingId == null && photos.size > 1) {
+                showToast("${photos.size} અલગ-અલગ ફોટા તૈયાર થયા ✓")
+            }
         }
     }
 
     fun clearGeneratedPhoto() {
-        _uiState.update { it.copy(generatedPhoto = null, generatedPhotoTitle = "") }
+        _uiState.update { it.copy(generatedPhoto = null, generatedPhotoTitle = "", generatedPhotos = emptyList()) }
     }
 
     override fun onCleared() {

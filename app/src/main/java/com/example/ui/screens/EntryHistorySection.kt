@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -21,11 +20,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -45,19 +46,28 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BusinessLogic
 import com.example.data.PaperEntry
+import com.example.data.WhatsAppTargetStore
 import com.example.ui.AppUiState
 import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.HoldProgressBanner
 import com.example.ui.components.PaperBadge
 import com.example.ui.components.StatusPill
+import com.example.ui.components.UnlockedReorderBar
+import com.example.ui.components.WhatsAppTargetDialog
+import com.example.ui.components.holdToDragReorder
+import com.example.ui.components.rememberHoldDragReorderState
+import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CrimsonRed
 import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.EmeraldGreen
@@ -67,6 +77,28 @@ import com.example.ui.theme.SlateMuted
 import com.example.ui.theme.SlateText
 import com.example.ui.theme.staffBgColor
 
+private val historyWingBgPalette = listOf(
+    Color(0xFFDBEAFE), // Soft Blue
+    Color(0xFFDCFCE7), // Soft Green
+    Color(0xFFFEF3C7), // Soft Amber
+    Color(0xFFFCE7F3), // Soft Pink
+    Color(0xFFEDE9FE), // Soft Violet
+    Color(0xFFCFFAFE), // Soft Cyan
+    Color(0xFFFFEDD5), // Soft Orange
+    Color(0xFFECFCCB), // Soft Lime
+)
+
+private val historyWingAccentPalette = listOf(
+    Color(0xFF1E40AF),
+    Color(0xFF166534),
+    Color(0xFF92400E),
+    Color(0xFF9D174D),
+    Color(0xFF5B21B6),
+    Color(0xFF155E75),
+    Color(0xFF9A3412),
+    Color(0xFF3F6212),
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EntryHistorySection(
@@ -74,6 +106,8 @@ fun EntryHistorySection(
     onEditEntry: (PaperEntry) -> Unit,
     onDeleteEntry: (String) -> Unit,
     onDeleteHouse: (buildingId: String, houseNumber: String) -> Unit,
+    onReorderPlaces: (lineName: String, orderedIds: List<String>) -> Unit = { _, _ -> },
+    onReorderHouses: (buildingId: String, orderedHouses: List<String>) -> Unit = { _, _ -> },
     onShowToast: (String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -87,9 +121,13 @@ fun EntryHistorySection(
     var houseHistoryTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deleteHouseCandidate by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deleteEntryCandidate by remember { mutableStateOf<PaperEntry?>(null) }
+    var showWhatsAppTargetDialog by remember { mutableStateOf(false) }
+    var whatsAppTarget by remember { mutableStateOf(WhatsAppTargetStore.load(context)) }
 
-    // Only show buildings / societies / shops that actually have entries on this line
-    val buildingsWithEntries = remember(db.buildings, db.paperEntries, line, searchQuery) {
+    val placeDragState = rememberHoldDragReorderState()
+
+    // Only show buildings / societies / shops that actually have entries on this line, respecting customPlaceOrder
+    val buildingsWithEntries = remember(db.buildings, db.paperEntries, db.customPlaceOrder, line, searchQuery) {
         val q = searchQuery.trim().lowercase()
         val lineEntries = db.paperEntries.filter { it.lineName == line }
         val orderIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
@@ -108,62 +146,120 @@ fun EntryHistorySection(
             .sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
     }
 
-    fun shareText(text: String) {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
+    val buildingMap = remember(buildingsWithEntries) {
+        buildingsWithEntries.associateBy { it.buildingId }
+    }
+    val orderedBuildingIds = remember(buildingsWithEntries) {
+        buildingsWithEntries.map { it.buildingId }.toMutableStateList()
+    }
+    val canReorderPlaces = searchQuery.isBlank() && orderedBuildingIds.size > 1
+
+    fun swapPlaces(from: Int, to: Int) {
+        if (from !in orderedBuildingIds.indices || to !in orderedBuildingIds.indices || from == to) return
+        val moved = orderedBuildingIds.removeAt(from)
+        orderedBuildingIds.add(to, moved)
+    }
+
+    fun commitPlaceOrder() {
+        if (searchQuery.isBlank()) {
+            onReorderPlaces(line, orderedBuildingIds.toList())
+            onShowToast("ક્રમ સેવ થયો ✓ (લાઇન ફોટોમાં પણ અપડેટ થશે)", false)
         }
-        context.startActivity(Intent.createChooser(intent, "WhatsApp / Share"))
+    }
+
+    fun sendWhatsApp(text: String) {
+        BusinessLogic.openWhatsAppWithText(context, text)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Search bar + Share Today button
+        // Search bar + Share Today WhatsApp button + Target Picker
         Card(
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = Color.White),
             border = BorderStroke(1.dp, SlateBorder)
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("શોધો (બિલ્ડિંગ, સોસાયટી, મકાન)", fontSize = 12.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = {
-                        val today = BusinessLogic.todayIso()
-                        val todays = db.paperEntries.filter {
-                            (it.createdAt.ifBlank { it.entryDate }) == today && it.lineName == line
-                        }
-                        if (todays.isEmpty()) {
-                            onShowToast("આજની કોઈ એન્ટ્રી નથી", true)
-                        } else {
-                            shareText(todays.joinToString("\n\n") { BusinessLogic.formatEntryWhatsAppText(it) })
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier = Modifier.heightIn(min = 50.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = "Share today", modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("આજની", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("શોધો (બિલ્ડિંગ, સોસાયટી, મકાન)", fontSize = 12.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            val today = BusinessLogic.todayIso()
+                            val todays = db.paperEntries.filter {
+                                (it.createdAt.ifBlank { it.entryDate }) == today && it.lineName == line
+                            }
+                            if (todays.isEmpty()) {
+                                onShowToast("આજની કોઈ એન્ટ્રી નથી", true)
+                            } else {
+                                sendWhatsApp(todays.joinToString("\n\n") { BusinessLogic.formatEntryWhatsAppText(it) })
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("history_whatsapp_today_button")
+                    ) {
+                        Icon(Icons.Rounded.Send, contentDescription = "WhatsApp today", modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("આજની", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Surface(
+                        color = Color(0xFFECFDF5),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.55f))
+                    ) {
+                        IconButton(
+                            onClick = { showWhatsAppTargetDialog = true },
+                            modifier = Modifier.testTag("history_whatsapp_target_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = "WhatsApp નંબર/ગ્રુપ પસંદ કરો",
+                                tint = EmeraldDark
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "↕ ક્રમ બદલવા 3 સેકન્ડ દબાવી રાખો",
+                        color = Color(0xFFB45309),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "WA: ${whatsAppTarget.summaryGu()}",
+                        color = EmeraldDark,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
 
-        // Only Building / Society names list — tap any name to expand its houses & entries with Edit/Delete
-        if (buildingsWithEntries.isEmpty()) {
+        // Building / Society / Shop names list — hold 3s to drag & reorder
+        if (orderedBuildingIds.isEmpty()) {
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -177,18 +273,19 @@ fun EntryHistorySection(
                 )
             }
         } else {
-            buildingsWithEntries.forEach { building ->
+            orderedBuildingIds.forEachIndexed { bIdx, bId ->
+                val building = buildingMap[bId] ?: return@forEachIndexed
                 val bEntries = remember(db.paperEntries, building.buildingId) {
                     db.paperEntries
                         .filter { it.buildingId == building.buildingId }
                         .sortedByDescending { it.createdAt.ifBlank { it.entryDate } }
                 }
-                val isSoc = building.type == "society"
                 val preserveOrder = building.type != "building"
-                val activeHouses = remember(bEntries, preserveOrder) {
+                val activeHouses = remember(bEntries, preserveOrder, db.customHouseOrder) {
                     BusinessLogic.computeActiveHouseMap(
                         entries = bEntries,
-                        preserveOrderBuildingIds = if (preserveOrder) setOf(building.buildingId) else emptySet()
+                        preserveOrderBuildingIds = if (preserveOrder) setOf(building.buildingId) else emptySet(),
+                        customHouseOrder = db.customHouseOrder
                     )
                 }
                 val q = searchQuery.trim().lowercase()
@@ -199,28 +296,107 @@ fun EntryHistorySection(
                     }
                 }
                 val isOpen = expandedBuildings[building.buildingId] == true || q.isNotEmpty()
+                val isHoldingPlace = placeDragState.holdingKey == building.buildingId
+                val isDraggingPlace = placeDragState.draggingKey == building.buildingId
+                val isUnlockedPlace = placeDragState.unlockedKey == building.buildingId
                 val prefix = when (building.type) {
                     "society" -> "🏘️ "
                     "shop" -> "🏪 "
                     else -> "🏢 "
                 }
 
+                // Per-building house order state (persists across wings cleanly)
+                val buildingHouseOrder = remember(activeHouses) {
+                    activeHouses.map { it.houseNumber }.toMutableStateList()
+                }
+                val houseByNo = remember(activeHouses) {
+                    activeHouses.associateBy { it.houseNumber }
+                }
+                val houseDragState = rememberHoldDragReorderState()
+
+                fun swapHousesInBuilding(houseA: String, houseB: String) {
+                    val idxA = buildingHouseOrder.indexOf(houseA)
+                    val idxB = buildingHouseOrder.indexOf(houseB)
+                    if (idxA == -1 || idxB == -1 || idxA == idxB) return
+                    val tmp = buildingHouseOrder[idxA]
+                    buildingHouseOrder[idxA] = buildingHouseOrder[idxB]
+                    buildingHouseOrder[idxB] = tmp
+                }
+
+                fun commitHouseOrder() {
+                    onReorderHouses(building.buildingId, buildingHouseOrder.toList())
+                    onShowToast("મકાનનો ક્રમ સેવ થયો ✓ (લાઇન ફોટોમાં પણ અપડેટ થશે)", false)
+                }
+
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.2.dp, if (isOpen) RoyalNavy else SlateBorder)
+                    border = BorderStroke(
+                        width = if (isDraggingPlace || isUnlockedPlace || isHoldingPlace) 2.dp else 1.2.dp,
+                        color = when {
+                            isDraggingPlace || isUnlockedPlace || isHoldingPlace -> AmberGold
+                            isOpen -> RoyalNavy
+                            else -> SlateBorder
+                        }
+                    ),
+                    modifier = Modifier.holdToDragReorder(
+                        key = building.buildingId,
+                        index = bIdx,
+                        itemCount = orderedBuildingIds.size,
+                        state = placeDragState,
+                        enabled = canReorderPlaces && !isOpen,
+                        onMove = ::swapPlaces,
+                        onCommit = ::commitPlaceOrder
+                    )
                 ) {
                     Column {
+                        HoldProgressBanner(
+                            visible = isHoldingPlace,
+                            progress = placeDragState.holdProgress
+                        )
+                        if (isUnlockedPlace && canReorderPlaces) {
+                            UnlockedReorderBar(
+                                canMoveUp = bIdx > 0,
+                                canMoveDown = bIdx < orderedBuildingIds.lastIndex,
+                                onMoveUp = {
+                                    swapPlaces(bIdx, bIdx - 1)
+                                    commitPlaceOrder()
+                                },
+                                onMoveDown = {
+                                    swapPlaces(bIdx, bIdx + 1)
+                                    commitPlaceOrder()
+                                },
+                                onDone = { placeDragState.clearUnlock() },
+                                tagPrefix = "reorder_place_${building.buildingId}"
+                            )
+                        }
+
                         // Building / Society clickable header
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(if (isOpen) Color(0xFFEFF6FF) else Color.White)
+                                .background(
+                                    when {
+                                        isDraggingPlace || isUnlockedPlace -> Color(0xFFFEF3C7)
+                                        isOpen -> Color(0xFFEFF6FF)
+                                        else -> Color.White
+                                    }
+                                )
                                 .clickable { expandedBuildings[building.buildingId] = !isOpen }
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            if (canReorderPlaces && !isOpen) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DragIndicator,
+                                    contentDescription = "3 સેકન્ડ દબાવીને ક્રમ બદલો",
+                                    tint = if (isDraggingPlace || isUnlockedPlace) AmberGold else SlateMuted.copy(alpha = 0.6f),
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .padding(end = 4.dp)
+                                )
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "$prefix${building.buildingName}",
@@ -243,7 +419,7 @@ fun EntryHistorySection(
                             )
                         }
 
-                        // Expanded content: Active houses (by wing) + Entry history, each with Edit & Delete
+                        // Expanded content: Active houses (by wing with distinct bg tint + 3s drag reorder) + Entry history
                         AnimatedVisibility(visible = isOpen) {
                             Column(
                                 modifier = Modifier
@@ -251,29 +427,36 @@ fun EntryHistorySection(
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                // Active Houses by Wing
                                 if (activeHouses.isNotEmpty()) {
                                     Text(
-                                        text = "ચાલુ પેપર (${activeHouses.size} ઘર)",
+                                        text = "ચાલુ પેપર (${activeHouses.size} ઘર) · 3 સેકન્ડ દબાવી ખસેડો",
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         color = EmeraldDark
                                     )
                                     val isSociety = building.type == "society"
                                     val isShop = building.type == "shop"
-                                    val grouped = activeHouses.groupBy { BusinessLogic.wingOfHouse(it.houseNumber) }
+                                    val orderedActive = buildingHouseOrder.mapNotNull { houseByNo[it] }
+                                    val grouped = orderedActive.groupBy { BusinessLogic.wingOfHouse(it.houseNumber) }
                                     val byWing = if (isSociety || isShop) {
                                         grouped
                                     } else {
                                         grouped.toSortedMap(BusinessLogic::compareGroupCodes)
                                     }
+                                    var wingColorIdx = 0
                                     byWing.forEach { (wing, wHouses) ->
+                                        val wBg = historyWingBgPalette[wingColorIdx % historyWingBgPalette.size]
+                                        val wAccent = historyWingAccentPalette[wingColorIdx % historyWingAccentPalette.size]
+                                        wingColorIdx++
+
                                         val wKey = "${building.buildingId}|$wing"
                                         val wOpen = expandedWings[wKey] ?: (byWing.size == 1 || q.isNotEmpty())
+                                        val wHouseNumbers = wHouses.map { it.houseNumber }
+
                                         Surface(
-                                            color = Color(0xFFF8FAFC),
+                                            color = wBg,
                                             shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, SlateBorder.copy(alpha = 0.7f)),
+                                            border = BorderStroke(1.2.dp, wAccent.copy(alpha = 0.4f)),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Column {
@@ -293,57 +476,113 @@ fun EntryHistorySection(
                                                     }
                                                     Text(
                                                         text = "$grpText · ${wHouses.size} ઘર",
-                                                        fontWeight = FontWeight.Bold,
+                                                        fontWeight = FontWeight.ExtraBold,
                                                         fontSize = 12.sp,
-                                                        color = SlateText
+                                                        color = wAccent
                                                     )
                                                     Icon(
                                                         imageVector = if (wOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                                         contentDescription = "Expand wing",
-                                                        tint = SlateMuted,
+                                                        tint = wAccent,
                                                         modifier = Modifier.size(18.dp)
                                                     )
                                                 }
                                                 AnimatedVisibility(visible = wOpen) {
                                                     Column {
-                                                        wHouses.forEach { h ->
+                                                        wHouses.forEachIndexed { hIdx, h ->
+                                                            val hDragKey = "${building.buildingId}|${h.houseNumber}"
+                                                            val isHoldingH = houseDragState.holdingKey == hDragKey
+                                                            val isDraggingH = houseDragState.draggingKey == hDragKey
+                                                            val isUnlockedH = houseDragState.unlockedKey == hDragKey
                                                             val (cn, cm) = BusinessLogic.customerInfoOf(db, h.buildingId, h.houseNumber)
-                                                            HorizontalDivider(color = SlateBorder.copy(alpha = 0.5f))
-                                                            Row(
+
+                                                            Column(
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
-                                                                    .padding(start = 4.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-                                                                verticalAlignment = Alignment.CenterVertically
-                                                            ) {
-                                                                IconButton(onClick = { houseHistoryTarget = h.buildingId to h.houseNumber }) {
-                                                                    Icon(Icons.Rounded.History, contentDescription = "History", tint = RoyalNavy, modifier = Modifier.size(18.dp))
-                                                                }
-                                                                Column(modifier = Modifier.weight(1f)) {
-                                                                    Text(
-                                                                        text = h.houseNumber,
-                                                                        fontWeight = FontWeight.ExtraBold,
-                                                                        fontSize = 13.sp
+                                                                    .background(
+                                                                        if (isDraggingH || isUnlockedH || isHoldingH) {
+                                                                            Color(0xFFFEF3C7)
+                                                                        } else if (hIdx % 2 == 0) {
+                                                                            wBg
+                                                                        } else {
+                                                                            wBg.copy(alpha = 0.55f)
+                                                                        }
                                                                     )
-                                                                    if (cn.isNotBlank() || cm.isNotBlank()) {
+                                                                    .holdToDragReorder(
+                                                                        key = hDragKey,
+                                                                        index = hIdx,
+                                                                        itemCount = wHouseNumbers.size,
+                                                                        state = houseDragState,
+                                                                        enabled = wHouseNumbers.size > 1,
+                                                                        onMove = { from, to ->
+                                                                            if (from in wHouseNumbers.indices && to in wHouseNumbers.indices) {
+                                                                                swapHousesInBuilding(wHouseNumbers[from], wHouseNumbers[to])
+                                                                            }
+                                                                        },
+                                                                        onCommit = ::commitHouseOrder
+                                                                    )
+                                                            ) {
+                                                                HorizontalDivider(color = wAccent.copy(alpha = 0.25f))
+                                                                HoldProgressBanner(
+                                                                    visible = isHoldingH,
+                                                                    progress = houseDragState.holdProgress
+                                                                )
+                                                                if (isUnlockedH && wHouseNumbers.size > 1) {
+                                                                    UnlockedReorderBar(
+                                                                        canMoveUp = hIdx > 0,
+                                                                        canMoveDown = hIdx < wHouseNumbers.lastIndex,
+                                                                        onMoveUp = {
+                                                                            swapHousesInBuilding(wHouseNumbers[hIdx], wHouseNumbers[hIdx - 1])
+                                                                            commitHouseOrder()
+                                                                        },
+                                                                        onMoveDown = {
+                                                                            swapHousesInBuilding(wHouseNumbers[hIdx], wHouseNumbers[hIdx + 1])
+                                                                            commitHouseOrder()
+                                                                        },
+                                                                        onDone = { houseDragState.clearUnlock() },
+                                                                        tagPrefix = "reorder_house_${h.buildingId}_${h.houseNumber}"
+                                                                    )
+                                                                }
+                                                                Row(
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .padding(start = 2.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                ) {
+                                                                    IconButton(onClick = { houseHistoryTarget = h.buildingId to h.houseNumber }) {
+                                                                        Icon(Icons.Rounded.History, contentDescription = "History", tint = RoyalNavy, modifier = Modifier.size(18.dp))
+                                                                    }
+                                                                    Column(modifier = Modifier.weight(1f)) {
                                                                         Text(
-                                                                            text = listOfNotNull(cn.takeIf { it.isNotBlank() }, cm.takeIf { it.isNotBlank() }).joinToString(" · "),
-                                                                            fontSize = 10.sp,
-                                                                            color = SlateMuted
+                                                                            text = h.houseNumber,
+                                                                            fontWeight = FontWeight.ExtraBold,
+                                                                            fontSize = 13.sp,
+                                                                            color = SlateText
                                                                         )
+                                                                        if (cn.isNotBlank() || cm.isNotBlank()) {
+                                                                            Text(
+                                                                                text = listOfNotNull(cn.takeIf { it.isNotBlank() }, cm.takeIf { it.isNotBlank() }).joinToString(" · "),
+                                                                                fontSize = 10.sp,
+                                                                                color = SlateMuted
+                                                                            )
+                                                                        }
+                                                                        FlowRow(
+                                                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                                            modifier = Modifier.padding(top = 2.dp)
+                                                                        ) {
+                                                                            h.papers.forEach { PaperBadge(it) }
+                                                                        }
                                                                     }
-                                                                    FlowRow(
-                                                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                                                        modifier = Modifier.padding(top = 2.dp)
-                                                                    ) {
-                                                                        h.papers.forEach { PaperBadge(it) }
+                                                                    IconButton(onClick = { sendWhatsApp(BusinessLogic.formatEntryWhatsAppText(h.lastEntry)) }) {
+                                                                        Icon(Icons.Rounded.Send, contentDescription = "WhatsApp", tint = EmeraldDark, modifier = Modifier.size(18.dp))
                                                                     }
-                                                                }
-                                                                IconButton(onClick = { onEditEntry(h.lastEntry) }) {
-                                                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
-                                                                }
-                                                                IconButton(onClick = { deleteHouseCandidate = h.buildingId to h.houseNumber }) {
-                                                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = CrimsonRed, modifier = Modifier.size(18.dp))
+                                                                    IconButton(onClick = { onEditEntry(h.lastEntry) }) {
+                                                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = Color(0xFFB45309), modifier = Modifier.size(18.dp))
+                                                                    }
+                                                                    IconButton(onClick = { deleteHouseCandidate = h.buildingId to h.houseNumber }) {
+                                                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = CrimsonRed, modifier = Modifier.size(18.dp))
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -354,7 +593,7 @@ fun EntryHistorySection(
                                     }
                                 }
 
-                                // Entry History inside this Building/Society with Edit & Delete
+                                // Entry History inside this Building/Society with Edit, Delete & WhatsApp
                                 HorizontalDivider(color = SlateBorder)
                                 Text(
                                     text = "📜 એન્ટ્રી ઇતિહાસ (${filteredEntries.size})",
@@ -424,8 +663,8 @@ fun EntryHistorySection(
                                                 IconButton(onClick = { deleteEntryCandidate = e }) {
                                                     Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = CrimsonRed, modifier = Modifier.size(18.dp))
                                                 }
-                                                IconButton(onClick = { shareText(BusinessLogic.formatEntryWhatsAppText(e)) }) {
-                                                    Icon(Icons.Rounded.Share, contentDescription = "Share", tint = EmeraldGreen, modifier = Modifier.size(18.dp))
+                                                IconButton(onClick = { sendWhatsApp(BusinessLogic.formatEntryWhatsAppText(e)) }) {
+                                                    Icon(Icons.Rounded.Send, contentDescription = "WhatsApp", tint = EmeraldGreen, modifier = Modifier.size(18.dp))
                                                 }
                                             }
                                         }
@@ -494,6 +733,9 @@ fun EntryHistorySection(
                                     e.activeOrStoppedPapers().forEach { PaperBadge(it) }
                                 }
                             }
+                            IconButton(onClick = { sendWhatsApp(BusinessLogic.formatEntryWhatsAppText(e)) }) {
+                                Icon(Icons.Rounded.Send, contentDescription = "WhatsApp", tint = EmeraldGreen)
+                            }
                             IconButton(onClick = {
                                 houseHistoryTarget = null
                                 onEditEntry(e)
@@ -509,6 +751,17 @@ fun EntryHistorySection(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showWhatsAppTargetDialog) {
+        WhatsAppTargetDialog(
+            onDismiss = { showWhatsAppTargetDialog = false },
+            onSaved = { updated ->
+                whatsAppTarget = updated
+                showWhatsAppTargetDialog = false
+            },
+            onShowToast = onShowToast
+        )
     }
 
     deleteHouseCandidate?.let { (bid, house) ->

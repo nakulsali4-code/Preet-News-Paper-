@@ -1,8 +1,13 @@
 package com.example.data
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -250,13 +255,31 @@ object BusinessLogic {
     fun orderedPlaceIdsForLine(db: AppDatabase, lineEntries: List<PaperEntry>): List<String> {
         val fromEntries = lineEntries.asReversed().map { it.buildingId }.distinct()
         val fromBuildings = db.buildings.map { it.buildingId }
-        return (fromEntries + fromBuildings.filter { it !in fromEntries }).distinct()
+        val base = (fromEntries + fromBuildings.filter { it !in fromEntries }).distinct()
+        val custom = db.customPlaceOrder
+        if (custom.isEmpty()) return base
+        val indexMap = custom.withIndex().associate { it.value to it.index }
+        return base.sortedBy { indexMap[it] ?: Int.MAX_VALUE }
+    }
+
+    fun applyCustomHouseOrder(
+        items: List<ActiveHousePapers>,
+        buildingId: String,
+        customHouseOrder: Map<String, List<String>>,
+        preserveDefaultOrder: Boolean
+    ): List<ActiveHousePapers> {
+        val custom = customHouseOrder[buildingId]
+        val base = if (preserveDefaultOrder) items else items.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) }
+        if (custom.isNullOrEmpty()) return base
+        val indexMap = custom.withIndex().associate { it.value to it.index }
+        return base.sortedBy { indexMap[it.houseNumber] ?: (Int.MAX_VALUE - 1) }
     }
 
     fun computeActiveHouseMap(
         entries: List<PaperEntry>,
         asOfDate: String = todayIso(),
-        preserveOrderBuildingIds: Set<String> = emptySet()
+        preserveOrderBuildingIds: Set<String> = emptySet(),
+        customHouseOrder: Map<String, List<String>> = emptyMap()
     ): List<ActiveHousePapers> {
         val indexed = entries.mapIndexed { idx, e -> idx to e }
             .filter { it.second.entryDate.isNotEmpty() && it.second.entryDate <= asOfDate }
@@ -287,18 +310,21 @@ object BusinessLogic {
                 papers = active
             )
         }
-        if (preserveOrderBuildingIds.isEmpty()) {
+        if (preserveOrderBuildingIds.isEmpty() && customHouseOrder.isEmpty()) {
             return activeList.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) }
         }
-        // Keep exact place order (first seen), sort descending ONLY inside buildings
+        // Keep exact place order (first seen), apply saved custom house order or default per place type
         val ordered = mutableListOf<ActiveHousePapers>()
         val byBuilding = activeList.groupBy { it.buildingId }
         for ((bid, items) in byBuilding) {
-            if (bid in preserveOrderBuildingIds) {
-                ordered.addAll(items)
-            } else {
-                ordered.addAll(items.sortedWith { a, b -> compareHouseNumbers(a.houseNumber, b.houseNumber) })
-            }
+            ordered.addAll(
+                applyCustomHouseOrder(
+                    items = items,
+                    buildingId = bid,
+                    customHouseOrder = customHouseOrder,
+                    preserveDefaultOrder = bid in preserveOrderBuildingIds
+                )
+            )
         }
         return ordered
     }
@@ -604,7 +630,62 @@ object BusinessLogic {
     }
 
     fun openWhatsAppWithText(context: Context, text: String) {
+        val target = WhatsAppTargetStore.load(context)
         val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
+
+        // 1. Direct WhatsApp phone number target (opens that exact chat with text pre-filled)
+        if (target.type == WhatsAppTargetType.NUMBER && target.phoneDigits.length >= 10) {
+            val encoded = URLEncoder.encode(text, "UTF-8")
+            val uri = Uri.parse("https://api.whatsapp.com/send?phone=${target.phoneDigits}&text=$encoded")
+            for (pkg in packages) {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                        setPackage(pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                    return
+                } catch (_: ActivityNotFoundException) {
+                    // Try next package
+                }
+            }
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (_: Exception) {
+                // Fall through to standard chooser
+            }
+        }
+
+        // 2. Saved WhatsApp group link target (copies message & opens that exact group)
+        if (target.type == WhatsAppTargetType.GROUP && WhatsAppTargetStore.isValidGroupLink(target.groupLink)) {
+            try {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("Preet News Message", text))
+                Toast.makeText(
+                    context,
+                    "મેસેજ કોપી થયો ✓ — ગ્રુપમાં પેસ્ટ કરીને મોકલો",
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (_: Exception) {
+                // Ignore clipboard failure
+            }
+            val uri = Uri.parse(target.groupLink.trim())
+            for (pkg in packages) {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                        setPackage(pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                    return
+                } catch (_: ActivityNotFoundException) {
+                    // Try next package
+                }
+            }
+        }
+
+        // 3. Default WhatsApp share chooser
         for (pkg in packages) {
             try {
                 val intent = Intent(Intent.ACTION_SEND).apply {
