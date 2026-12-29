@@ -84,7 +84,7 @@ data class AppUiState(
 
     fun canAccessBilling(): Boolean = AppTab.BILLING in allowedTabs()
 
-    fun canSwitchLines(): Boolean = currentUser?.id == "STAFF03" && db.nakulFullAccess
+    fun canSwitchLines(): Boolean = currentUser?.id == "STAFF03"
 
     fun activeLine(): String {
         val user = currentUser ?: return AppConstants.LINE_GOLDEN
@@ -124,6 +124,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun saveLoginMeta(userId: String, syncPassword: String) {
         val app = getApplication<Application>()
         PersonalPasswordStore.saveLastStaffId(app, userId)
+        if (userId == "STAFF03") {
+            PersonalPasswordStore.setNakulMultiAccountEnabled(app, true)
+        }
         if (PersonalPasswordStore.isFingerprintEnabled(app, userId)) {
             PersonalPasswordStore.setFingerprintEnabled(app, userId, true, syncPassword)
         }
@@ -189,7 +192,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 authUser = userId
                 authPassword = effectivePassword
                 saveLoginMeta(userId, effectivePassword)
-                val canSwitch = account.id == "STAFF03" && cached.db.nakulFullAccess
+                val canSwitch = account.id == "STAFF03"
                 val mergedDb = CustomOrderStore.mergeInto(app, cached.db)
                 _uiState.update {
                     it.copy(
@@ -239,7 +242,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         authUser = userId
                         authPassword = effectivePassword
                         saveLoginMeta(userId, effectivePassword)
-                        val canSwitch = account.id == "STAFF03" && cached.db.nakulFullAccess
+                        val canSwitch = account.id == "STAFF03"
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
@@ -275,7 +278,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         authUser = userId
                         authPassword = effectivePassword
                         saveLoginMeta(userId, effectivePassword)
-                        val canSwitch = account.id == "STAFF03" && loadedDb.nakulFullAccess
+                        val canSwitch = account.id == "STAFF03"
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
@@ -530,12 +533,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     cache.save(u, res.value.version, mergedPulled)
                     _uiState.update { current ->
                         val curIsNakul = current.currentUser?.id == "STAFF03"
-                        val canNowSwitch = curIsNakul && mergedPulled.nakulFullAccess
-                        val nextSelectedLine = if (curIsNakul && !canNowSwitch) {
-                            AppConstants.LINE_SOCIETY
-                        } else {
-                            current.selectedOwnerLine
-                        }
+                        val canNowSwitch = curIsNakul
+                        val nextSelectedLine = current.selectedOwnerLine
                         val nextShowPicker = if (canNowSwitch) current.showLinePicker else false
                         val nextAllowedTabs = current.copy(db = pulled).allowedTabs()
                         val nextTab = if (
@@ -556,9 +555,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (isNakul && wasAllowed != nowAllowed) {
                         if (nowAllowed) {
-                            showToast("સંદીપે તમને બધી લાઇનની પરવાનગી આપી છે ✓")
+                            showToast("સંદીપે તમને વધારાના એડમિન વિભાગની પરવાનગી આપી છે ✓")
                         } else {
-                            showToast("બધી લાઇનની પરવાનગી બંધ થઈ — ફક્ત સોસાયટી લાઇન")
+                            showToast("એડમિન વિભાગની પરવાનગી બંધ થઈ છે")
                         }
                     }
                 }

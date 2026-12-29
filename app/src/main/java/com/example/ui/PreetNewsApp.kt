@@ -393,6 +393,7 @@ fun PreetNewsApp(
                 LoginScreen(
                     isLoading = state.isLoggingIn,
                     errorMessage = state.loginError,
+                    allowAccountSwitch = isCreatorAccount,
                     onLogin = viewModel::login,
                     onFingerprintLogin = viewModel::loginWithFingerprint,
                     onOpenUpdate = { showUpdateDialog = true }
@@ -641,6 +642,7 @@ fun PreetNewsApp(
                                     showApprovedEmailsDialog = false
                                     showSettings = false
                                     PersonalPasswordStore.clearLastStaffId(context)
+                                    PersonalPasswordStore.setNakulMultiAccountEnabled(context, false)
                                     viewModel.logout()
                                     signOutGoogle(credentialManager, scope) {
                                         firebaseUser = null

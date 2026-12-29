@@ -117,6 +117,7 @@ object PersonalPasswordStore {
     private fun bioEnabledKey(userId: String) = "bio_enabled_$userId"
     private fun bioSyncEncKey(userId: String) = "bio_sync_enc_$userId"
     private const val LAST_STAFF_KEY = "last_staff_id"
+    private const val NAKUL_MULTI_ACCOUNT_KEY = "nakul_multi_account_unlocked"
 
     fun getLastStaffId(context: Context): String? =
         prefs(context).getString(LAST_STAFF_KEY, null)?.takeIf { it.isNotBlank() }
@@ -128,6 +129,13 @@ object PersonalPasswordStore {
 
     fun clearLastStaffId(context: Context) {
         prefs(context).edit().remove(LAST_STAFF_KEY).apply()
+    }
+
+    fun isNakulMultiAccountEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(NAKUL_MULTI_ACCOUNT_KEY, false)
+
+    fun setNakulMultiAccountEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(NAKUL_MULTI_ACCOUNT_KEY, enabled).apply()
     }
 
     fun isFingerprintEnabled(context: Context, userId: String): Boolean {

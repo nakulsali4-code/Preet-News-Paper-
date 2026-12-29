@@ -104,17 +104,20 @@ internal val PositiveMorningQuotes = listOf(
 fun LoginScreen(
     isLoading: Boolean,
     errorMessage: String,
+    allowAccountSwitch: Boolean = false,
     onLogin: (userId: String, password: String) -> Unit,
     onFingerprintLogin: (userId: String) -> Unit = {},
     onOpenUpdate: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val savedStaffId = remember { PersonalPasswordStore.getLastStaffId(context) }
+    val nakulMultiEnabled = remember { PersonalPasswordStore.isNakulMultiAccountEnabled(context) }
+    val canSwitchAccounts = allowAccountSwitch || savedStaffId == "STAFF03" || nakulMultiEnabled
     val defaultAccount = remember(savedStaffId) {
         AppConstants.STAFF_ACCOUNTS.firstOrNull { it.id == savedStaffId }
             ?: AppConstants.STAFF_ACCOUNTS.first()
     }
-    val hasLockedStaff = savedStaffId != null && AppConstants.STAFF_ACCOUNTS.any { it.id == savedStaffId }
+    val hasLockedStaff = !canSwitchAccounts && savedStaffId != null && AppConstants.STAFF_ACCOUNTS.any { it.id == savedStaffId }
     var selectedAccount by remember { mutableStateOf(defaultAccount) }
     var expanded by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
@@ -353,7 +356,26 @@ fun LoginScreen(
                                 }
                             }
                         } else {
-                            // First login on a new device/account: pick own staff ID once
+                            // First login on a new device, or Nakul's multi-account login across all 3 accounts
+                            if (canSwitchAccounts && savedStaffId != null) {
+                                Surface(
+                                    color = Color(0xFFECFDF5),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("login_multi_account_badge")
+                                ) {
+                                    Text(
+                                        text = "🔓 નકુલ · ત્રણેય એકાઉન્ટમાં લોગિન કરો",
+                                        color = Color(0xFF065F46),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
                             ExposedDropdownMenuBox(
                                 expanded = expanded,
                                 onExpandedChange = { expanded = !expanded }
@@ -402,6 +424,10 @@ fun LoginScreen(
                                                 }
                                             },
                                             onClick = {
+                                                if (selectedAccount.id != acc.id) {
+                                                    password = ""
+                                                    bioError = ""
+                                                }
                                                 selectedAccount = acc
                                                 expanded = false
                                             }
@@ -421,10 +447,17 @@ fun LoginScreen(
                                         color = if (isSel) bg else bg.copy(alpha = 0.72f),
                                         shape = RoundedCornerShape(10.dp),
                                         border = if (isSel) BorderStroke(2.dp, Color(0xFF0F172A)) else null,
-                                        onClick = { selectedAccount = acc },
+                                        onClick = {
+                                            if (selectedAccount.id != acc.id) {
+                                                password = ""
+                                                bioError = ""
+                                            }
+                                            selectedAccount = acc
+                                        },
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 48.dp)
+                                            .testTag("login_staff_btn_${acc.id.lowercase()}")
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
@@ -527,7 +560,7 @@ fun LoginScreen(
                             }
                         }
 
-                        if (selectedAccount.id == "STAFF03") {
+                        if (selectedAccount.id == "STAFF03" || canSwitchAccounts) {
                             Button(
                                 onClick = onOpenUpdate,
                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),

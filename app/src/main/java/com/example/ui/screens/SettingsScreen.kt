@@ -312,7 +312,7 @@ fun SettingsScreen(
             item {
                 SettingsCard(
                     icon = Icons.Rounded.AdminPanelSettings,
-                    title = "નકુલને બધી લાઇનની પરવાનગી",
+                    title = "નકુલને વધારાની એડમિન પરવાનગી",
                     accent = if (nakulFullAccess) EmeraldDark else CrimsonRed
                 ) {
                     Row(
@@ -344,9 +344,9 @@ fun SettingsScreen(
                             }
                             Text(
                                 text = if (nakulFullAccess) {
-                                    "નકુલ હવે સોસાયટી, સિલ્વર અને ગોલ્ડન ત્રણેય લાઇનમાં જઈ શકશે."
+                                    "નકુલ ત્રણેય એકાઉન્ટ અને લાઇન સાથે ડિરેક્ટરી, બિલ, ભાવ અને રિપોર્ટ પણ જોઈ શકશે."
                                 } else {
-                                    "નકુલ ફક્ત તેની સોસાયટી લાઇનમાં જ લોગિન કરી શકશે."
+                                    "નકુલ ત્રણેય એકાઉન્ટ/લાઇનમાં લોગિન કરી શકશે, પરંતુ તેના એકાઉન્ટમાં ડિરેક્ટરી, બિલ, ભાવ, રિપોર્ટ બંધ રહેશે."
                                 },
                                 fontSize = 12.sp,
                                 color = SlateText,
