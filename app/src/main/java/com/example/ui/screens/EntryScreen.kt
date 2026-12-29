@@ -2,11 +2,16 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -22,12 +28,13 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -50,12 +57,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AppConstants
@@ -65,7 +74,7 @@ import com.example.data.PaperEntry
 import com.example.data.WhatsAppTargetStore
 import com.example.ui.AppUiState
 import com.example.ui.components.DatePickerField
-import com.example.ui.components.PaperToggleChip
+import com.example.ui.components.PaperBadge
 import com.example.ui.components.WhatsAppTargetDialog
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.AmberSoft
@@ -77,10 +86,11 @@ import com.example.ui.theme.SkySoft
 import com.example.ui.theme.SlateBorder
 import com.example.ui.theme.SlateMuted
 import com.example.ui.theme.SlateText
+import com.example.ui.theme.paperCategoryColor
 
 private enum class EntryMode { NONE, NEW, TOGGLE, HISTORY, PHOTO }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EntryScreen(
     state: AppUiState,
@@ -128,7 +138,7 @@ fun EntryScreen(
     var custMobile by remember { mutableStateOf("") }
     val selectedPapers = remember { mutableStateListOf<String>() }
 
-    // WhatsApp target picker dialog
+    // WhatsApp target picker dialog (message itself sends ONLY after saving!)
     var showWhatsAppTargetDialog by remember { mutableStateOf(false) }
     var whatsAppTarget by remember { mutableStateOf(WhatsAppTargetStore.load(context)) }
 
@@ -244,133 +254,142 @@ fun EntryScreen(
         showNewWingForm = false
     }
 
-    fun sendDraftOnWhatsApp() {
-        val isStop = mode == EntryMode.TOGGLE && toggleAction == "બંધ"
-        val isShopNew = mode == EntryMode.NEW && entryPlaceType == "shop"
-        val placeName = currentBuilding?.buildingName.orEmpty()
-        val rawHouse = when {
-            mode == EntryMode.TOGGLE -> pickedHouseForToggle
-            isShopNew -> placeName
-            else -> houseInput.trim()
-        }
-        if (placeName.isBlank() || rawHouse.isBlank() || selectedPapers.isEmpty()) {
-            onShowToast("પહેલા નામ, મકાન નંબર અને અખબાર પસંદ કરો", true)
-            return
-        }
-        val worker = state.currentUser?.name.orEmpty().ifBlank { state.currentUser?.id.orEmpty() }
-        val wingPrefix = if (!isShopNew && selectedWing.isNotBlank() && mode == EntryMode.NEW) {
-            if (entryPlaceType == "society") "ગલી ${selectedWing} - " else "${selectedWing}-"
-        } else ""
-        val chosen = selectedPapers.toList()
-        val draft = PaperEntry(
-            entryId = editId ?: "DRAFT",
-            entryDate = entryDate,
-            lineName = activeLine,
-            buildingId = selectedBuildingId,
-            buildingName = placeName,
-            houseNumber = "$wingPrefix$rawHouse",
-            counts = if (isStop) emptyMap() else chosen.associateWith { 1 },
-            totalPapers = if (isStop) 0 else chosen.size,
-            status = if (isStop) "બંધ" else "ચાલુ",
-            stopPapers = if (isStop) chosen else emptyList(),
-            papersList = if (isStop) emptyList() else chosen,
-            workerName = worker,
-            staffId = state.currentUser?.id.orEmpty(),
-            custName = custName.trim(),
-            custMobile = custMobile.trim()
-        )
-        BusinessLogic.openWhatsAppWithText(context, BusinessLogic.formatEntryWhatsAppText(draft))
-    }
-
     BackHandler(enabled = mode != EntryMode.NONE || editId != null) {
         resetForm()
         mode = EntryMode.NONE
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // Show 4-button mode box ONLY when idle
-        if (mode == EntryMode.NONE && editId == null) {
-            item {
-                val btnMinHeight = 72.dp
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(2.dp, RoyalNavy.copy(alpha = 0.25f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                    modifier = Modifier.fillMaxWidth()
+    // FULL-SCREEN Entry Hub Page when idle (NOT a small box!)
+    if (mode == EntryMode.NONE && editId == null) {
+        val lineLabel = AppConstants.LINE_FULL_GU[activeLine] ?: activeLine
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFFF1F5F9))
+                .padding(12.dp)
+                .testTag("entry_hub_full_page"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                color = Color.White,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.5.dp, RoyalNavy.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Column {
+                        Text(
+                            text = "એન્ટ્રી મેનૂ",
+                            color = RoyalNavy,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = lineLabel,
+                            color = SlateMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Surface(
+                        color = SkySoft,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, RoyalNavy.copy(alpha = 0.25f))
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ModeButton(
-                                text = "📝 નવી એન્ટ્રી",
-                                selected = mode == EntryMode.NEW,
-                                containerColor = RoyalNavy,
-                                minHeight = btnMinHeight,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("entry_mode_new"),
-                                onClick = {
-                                    resetForm()
-                                    mode = EntryMode.NEW
-                                }
-                            )
-                            ModeButton(
-                                text = "🔄 ચાલુ / બંધ",
-                                selected = mode == EntryMode.TOGGLE,
-                                containerColor = Color(0xFF1E293B),
-                                minHeight = btnMinHeight,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("entry_mode_toggle"),
-                                onClick = {
-                                    resetForm()
-                                    toggleAction = "બંધ"
-                                    mode = EntryMode.TOGGLE
-                                }
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ModeButton(
-                                text = "📜 ઇતિહાસ",
-                                selected = mode == EntryMode.HISTORY,
-                                containerColor = AmberGold,
-                                contentColor = SlateText,
-                                minHeight = btnMinHeight,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("entry_mode_history"),
-                                onClick = { mode = EntryMode.HISTORY }
-                            )
-                            ModeButton(
-                                text = "📷 લાઇન ફોટો",
-                                selected = mode == EntryMode.PHOTO,
-                                containerColor = EmeraldGreen,
-                                minHeight = btnMinHeight,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("entry_mode_photo"),
-                                onClick = { mode = EntryMode.PHOTO }
-                            )
-                        }
+                        Text(
+                            text = BusinessLogic.todayDisplay(),
+                            color = RoyalNavy,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
                     }
                 }
             }
-        }
 
-        // Ultra-compact single-screen Entry Form (New OR Stop/Resume) — NO scrolling needed!
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                FullPageModeCard(
+                    emoji = "📝",
+                    title = "નવી એન્ટ્રી",
+                    subtitle = "સોસાયટી / બિલ્ડિંગ / દુકાન\nનવું પેપર ચાલુ કરો",
+                    containerColor = RoyalNavy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag("entry_mode_new"),
+                    onClick = {
+                        resetForm()
+                        mode = EntryMode.NEW
+                    }
+                )
+                FullPageModeCard(
+                    emoji = "🔄",
+                    title = "ચાલુ / બંધ",
+                    subtitle = "હાલના ગ્રાહકનું પેપર\nબંધ કે ફરી ચાલુ કરો",
+                    containerColor = Color(0xFF1E293B),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag("entry_mode_toggle"),
+                    onClick = {
+                        resetForm()
+                        toggleAction = "બંધ"
+                        mode = EntryMode.TOGGLE
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                FullPageModeCard(
+                    emoji = "📜",
+                    title = "ઇતિહાસ",
+                    subtitle = "જૂની એન્ટ્રી જુઓ,\nસુધારો, કાઢો અને ક્રમ બદલો",
+                    containerColor = AmberGold,
+                    contentColor = SlateText,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag("entry_mode_history"),
+                    onClick = { mode = EntryMode.HISTORY }
+                )
+                FullPageModeCard(
+                    emoji = "📷",
+                    title = "લાઇન ફોટો",
+                    subtitle = "બિલ્ડિંગ, સોસાયટી અને\nદુકાનના અલગ ફોટા બનાવો",
+                    containerColor = EmeraldGreen,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag("entry_mode_photo"),
+                    onClick = { mode = EntryMode.PHOTO }
+                )
+            }
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Compact single-screen Entry Form (New OR Stop/Resume)
         if (mode == EntryMode.NEW || mode == EntryMode.TOGGLE) {
             item {
                 Card(
@@ -379,10 +398,10 @@ fun EntryScreen(
                     border = BorderStroke(1.dp, SlateBorder)
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // 1. Compact header row
+                        // 1. Header row
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -414,7 +433,7 @@ fun EntryScreen(
                                     },
                                     color = RoyalNavy,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 15.sp,
+                                    fontSize = 15.5.sp,
                                     maxLines = 1
                                 )
                             }
@@ -422,17 +441,17 @@ fun EntryScreen(
                                 Text(
                                     text = "કુલ: ${selectedPapers.size}",
                                     color = RoyalNavy,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                 )
                             }
                         }
 
-                        // 2. Action row: Save + WhatsApp Send + Target Picker + Cancel
+                        // 2. Action row: Save + WA target config + Cancel (NO pre-save WhatsApp send button!)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Button(
@@ -464,29 +483,15 @@ fun EntryScreen(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
                                 shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier
-                                    .weight(1.25f)
+                                    .weight(1.6f)
                                     .heightIn(min = 48.dp)
                                     .testTag("entry_save_button")
                             ) {
-                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("સેવ", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, maxLines = 1)
-                            }
-                            Button(
-                                onClick = { sendDraftOnWhatsApp() },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                                modifier = Modifier
-                                    .weight(1.1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("entry_whatsapp_button")
-                            ) {
-                                Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text("WhatsApp", fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp, maxLines = 1)
+                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("એન્ટ્રી સેવ કરો", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, maxLines = 1)
                             }
                             Surface(
                                 color = Color(0xFFECFDF5),
@@ -499,7 +504,7 @@ fun EntryScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Tune,
-                                        contentDescription = "WhatsApp નંબર/ગ્રુપ પસંદ કરો",
+                                        contentDescription = "WhatsApp નંબર/ગ્રુપ સેટ કરો",
                                         tint = EmeraldDark
                                     )
                                 }
@@ -510,20 +515,20 @@ fun EntryScreen(
                                     mode = EntryMode.NONE
                                 },
                                 shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                                 modifier = Modifier
-                                    .weight(0.58f)
+                                    .weight(0.65f)
                                     .heightIn(min = 48.dp)
                             ) {
-                                Text("રદ", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                                Text("રદ", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
                             }
                         }
 
-                        // Compact WA target status indicator
+                        // Clarifying line: WhatsApp opens ONLY after saving!
                         Text(
-                            text = "WA: ${whatsAppTarget.summaryGu()}",
+                            text = "સેવ થયા પછી જ WhatsApp મેસેજ ખુલશે · ${whatsAppTarget.summaryGu()}",
                             color = EmeraldDark,
-                            fontSize = 10.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             modifier = Modifier.padding(horizontal = 2.dp)
@@ -572,7 +577,7 @@ fun EntryScreen(
                             }
                         }
 
-                        // 3. Date + 3-Type selector (NEW mode) — tight compact layout
+                        // 3. Date Picker
                         DatePickerField(
                             label = "",
                             dateIso = entryDate,
@@ -583,11 +588,12 @@ fun EntryScreen(
                             Text(
                                 text = "⏰ ભવિષ્યની તારીખ: રિમાઇન્ડર દેખાશે",
                                 color = Color(0xFF92400E),
-                                fontSize = 10.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
 
+                        // 4. 3-Type Selector (NEW mode)
                         if (mode == EntryMode.NEW) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -633,7 +639,7 @@ fun EntryScreen(
                             }
                         }
 
-                        // 4. Place dropdown + Wing/Gali dropdown SIDE-BY-SIDE to eliminate scrolling!
+                        // 5. Place dropdown + Wing/Gali dropdown SIDE-BY-SIDE
                         val showWingSelector = !showNewSocietyForm && !showNewBuildingForm &&
                             currentBuilding != null && currentBuilding.type != "shop"
 
@@ -642,7 +648,6 @@ fun EntryScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            // Place Dropdown
                             var placeMenuExpanded by remember { mutableStateOf(false) }
                             ExposedDropdownMenuBox(
                                 expanded = placeMenuExpanded,
@@ -742,7 +747,6 @@ fun EntryScreen(
                                 }
                             }
 
-                            // Wing / Gali Dropdown (side-by-side)
                             if (showWingSelector) {
                                 val bldg = currentBuilding!!
                                 val isSociety = bldg.type == "society"
@@ -1009,20 +1013,20 @@ fun EntryScreen(
                             }
                         }
 
-                        val chipCats = allowedPapers ?: AppConstants.PAPER_CATEGORIES
+                        val availableCats = allowedPapers ?: AppConstants.PAPER_CATEGORIES
 
-                        // 5. House Number (LEFT) + Paper Category Chips (RIGHT — synced!)
+                        // 6. House Number + Paper Category Checkbox Dropdown (with ✓ right tick!)
                         if (mode == EntryMode.TOGGLE) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
                                 var houseMenuExpanded by remember { mutableStateOf(false) }
                                 ExposedDropdownMenuBox(
                                     expanded = houseMenuExpanded,
                                     onExpandedChange = { houseMenuExpanded = !houseMenuExpanded },
-                                    modifier = Modifier.weight(0.45f)
+                                    modifier = Modifier.weight(0.48f)
                                 ) {
                                     val stLabel = availableHousesForToggle.firstOrNull { it.houseNumber == pickedHouseForToggle }?.houseNumber
                                         ?: if (availableHousesForToggle.isEmpty()) "કોઈ નથી" else "મકાન *"
@@ -1056,36 +1060,16 @@ fun EntryScreen(
                                         }
                                     }
                                 }
-                                if (chipCats.isNotEmpty()) {
-                                    Column(
-                                        modifier = Modifier.weight(0.55f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        chipCats.chunked(3).forEach { rowCats ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                            ) {
-                                                rowCats.forEach { cat ->
-                                                    val isSelected = cat in selectedPapers
-                                                    PaperToggleChip(
-                                                        category = cat,
-                                                        selected = isSelected,
-                                                        compact = true,
-                                                        onClick = {
-                                                            if (isSelected) selectedPapers.remove(cat)
-                                                            else selectedPapers.add(cat)
-                                                        },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                                repeat(3 - rowCats.size) {
-                                                    Spacer(modifier = Modifier.weight(1f))
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                PaperCategoryCheckboxDropdown(
+                                    availableCategories = availableCats,
+                                    selectedPapers = selectedPapers,
+                                    enabled = availableCats.isNotEmpty(),
+                                    onToggle = { cat ->
+                                        if (cat in selectedPapers) selectedPapers.remove(cat)
+                                        else selectedPapers.add(cat)
+                                    },
+                                    modifier = Modifier.weight(0.52f)
+                                )
                             }
                             if (toggleAction == "બંધ") {
                                 DatePickerField(
@@ -1098,7 +1082,7 @@ fun EntryScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
                                 val houseHint = if (entryPlaceType == "building") "806, 805" else "101, 102"
                                 OutlinedTextField(
@@ -1110,87 +1094,59 @@ fun EntryScreen(
                                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
-                                        .weight(0.42f)
+                                        .weight(0.48f)
                                         .testTag("entry_house_input")
                                 )
-                                // Side-by-side Paper Category Chips (synced with bottom chips!)
-                                Column(
-                                    modifier = Modifier.weight(0.58f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    chipCats.chunked(3).forEach { rowCats ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            rowCats.forEach { cat ->
-                                                val isSelected = cat in selectedPapers
-                                                PaperToggleChip(
-                                                    category = cat,
-                                                    selected = isSelected,
-                                                    compact = true,
-                                                    onClick = {
-                                                        if (isSelected) selectedPapers.remove(cat)
-                                                        else selectedPapers.add(cat)
-                                                    },
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            repeat(3 - rowCats.size) {
-                                                Spacer(modifier = Modifier.weight(1f))
-                                            }
-                                        }
-                                    }
-                                }
+                                PaperCategoryCheckboxDropdown(
+                                    availableCategories = availableCats,
+                                    selectedPapers = selectedPapers,
+                                    enabled = true,
+                                    onToggle = { cat ->
+                                        if (cat in selectedPapers) selectedPapers.remove(cat)
+                                        else selectedPapers.add(cat)
+                                    },
+                                    modifier = Modifier.weight(0.52f)
+                                )
                             }
-                        }
-
-                        // 6. Bottom Paper Category Chips (synced to exact same selectedPapers state!)
-                        if (chipCats.isNotEmpty()) {
-                            Text(
-                                text = if (entryPlaceType == "building" && mode == EntryMode.NEW) {
-                                    "અખબાર પસંદ કરો (ઉતરતા ક્રમમાં સેવ થશે)"
-                                } else {
-                                    "અખબાર પસંદ કરો (જે ક્રમમાં હશે એ જ ક્રમમાં)"
+                        } else {
+                            // Shop mode: full-width Paper Category Checkbox Dropdown
+                            PaperCategoryCheckboxDropdown(
+                                availableCategories = availableCats,
+                                selectedPapers = selectedPapers,
+                                enabled = true,
+                                onToggle = { cat ->
+                                    if (cat in selectedPapers) selectedPapers.remove(cat)
+                                    else selectedPapers.add(cat)
                                 },
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                chipCats.chunked(3).forEach { rowCats ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        rowCats.forEach { cat ->
-                                            val isSelected = cat in selectedPapers
-                                            PaperToggleChip(
-                                                category = cat,
-                                                selected = isSelected,
-                                                compact = false,
-                                                onClick = {
-                                                    if (isSelected) selectedPapers.remove(cat)
-                                                    else selectedPapers.add(cat)
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                        repeat(3 - rowCats.size) {
-                                            Spacer(modifier = Modifier.weight(1f))
-                                        }
-                                    }
-                                }
-                            }
-                        } else if (mode == EntryMode.TOGGLE) {
-                            Text(
-                                text = "પહેલા ઉપરથી મકાન પસંદ કરો.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = SlateMuted
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
 
-                        // 7. Customer Name & Mobile Number AT THE VERY BOTTOM (NEW mode)
+                        // Show selected papers preview badges clearly (GJ black, S red)
+                        if (selectedPapers.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp)
+                            ) {
+                                Text(
+                                    text = "પસંદ:",
+                                    color = SlateMuted,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                )
+                                AppConstants.PAPER_CATEGORIES
+                                    .filter { it in selectedPapers }
+                                    .forEach { cat ->
+                                        PaperBadge(cat)
+                                    }
+                            }
+                        }
+
+                        // 7. Customer Name & Mobile Number AT THE VERY BOTTOM
                         if (mode == EntryMode.NEW) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1302,32 +1258,145 @@ fun EntryScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ModeButton(
-    text: String,
-    selected: Boolean,
+private fun PaperCategoryCheckboxDropdown(
+    availableCategories: List<String>,
+    selectedPapers: List<String>,
+    enabled: Boolean,
+    onToggle: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedOrdered = AppConstants.PAPER_CATEGORIES.filter { it in selectedPapers }
+    val summaryText = when {
+        !enabled -> "પહેલા મકાન પસંદ કરો"
+        selectedOrdered.isEmpty() -> "પસંદ કરો"
+        else -> selectedOrdered.joinToString(", ")
+    }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded && enabled,
+        onExpandedChange = { if (enabled) expanded = !expanded },
+        modifier = modifier
+    ) {
+        OutlinedTextField(
+            value = summaryText,
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            singleLine = true,
+            label = { Text("પેપર કેટેગરી *", fontSize = 11.sp) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded && enabled) },
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth()
+                .testTag("entry_paper_category_dropdown")
+        )
+        ExposedDropdownMenu(
+            expanded = expanded && enabled,
+            onDismissRequest = { expanded = false }
+        ) {
+            availableCategories.forEach { cat ->
+                val isChecked = cat in selectedPapers
+                val catColor = paperCategoryColor(cat)
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = null,
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = catColor,
+                                    uncheckedColor = catColor.copy(alpha = 0.7f),
+                                    checkmarkColor = Color.White
+                                )
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(catColor)
+                            )
+                            Text(
+                                text = cat,
+                                color = catColor,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp
+                            )
+                        }
+                    },
+                    onClick = { onToggle(cat) },
+                    modifier = Modifier.testTag("paper_dropdown_item_$cat")
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "✓ થઈ ગયું (${selectedOrdered.size} પસંદ)",
+                        color = EmeraldDark,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                onClick = { expanded = false },
+                modifier = Modifier.testTag("paper_dropdown_done")
+            )
+        }
+    }
+}
+
+@Composable
+private fun FullPageModeCard(
+    emoji: String,
+    title: String,
+    subtitle: String,
     containerColor: Color,
     contentColor: Color = Color.White,
-    minHeight: androidx.compose.ui.unit.Dp = 50.dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Button(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
             contentColor = contentColor
         ),
-        border = if (selected) BorderStroke(3.dp, AmberGold) else null,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-        modifier = modifier.heightIn(min = minHeight)
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
+        contentPadding = PaddingValues(14.dp),
+        modifier = modifier
     ) {
-        Text(
-            text = text,
-            fontSize = if (minHeight >= 60.dp) 15.sp else 13.sp,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1
-        )
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(text = emoji, fontSize = 44.sp)
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = title,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor.copy(alpha = 0.88f),
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }

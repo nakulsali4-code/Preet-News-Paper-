@@ -64,7 +64,7 @@ object LinePhotoGenerator {
         Color.parseColor("#F0FDFA")
     )
 
-    private sealed class PhotoBlock(val height: Float) {
+    private sealed class PhotoBlock(var height: Float) {
         data class BuildingBox(val name: String) : PhotoBlock(66f)
         data class WingBand(val text: String, val color: Int, val bgColor: Int) : PhotoBlock(46f)
         data class HouseTableHeader(val firstColLabel: String = "મકાન નં.", val bgColor: Int = Color.parseColor("#E2E8F0")) : PhotoBlock(42f)
@@ -72,7 +72,9 @@ object LinePhotoGenerator {
             val house: String,
             val papers: List<String>,
             val bgColor: Int,
-            val frameColor: Int? = null
+            val frameColor: Int? = null,
+            var wrappedHouseLines: List<String> = emptyList(),
+            var paperChipRows: List<List<String>> = emptyList()
         ) : PhotoBlock(46f)
         data class TotalTable(
             val title: String,
@@ -81,6 +83,65 @@ object LinePhotoGenerator {
             val sectionBgColor: Int? = null
         ) : PhotoBlock(if (grandStyle) 134f else 116f)
         data class Gap(val size: Float, val bgColor: Int? = null) : PhotoBlock(size)
+    }
+
+    private fun wrapTextToWidth(text: String, paint: Paint, maxWidth: Float): List<String> {
+        val clean = text.trim()
+        if (clean.isEmpty()) return listOf("")
+        if (paint.measureText(clean) <= maxWidth) return listOf(clean)
+
+        val result = mutableListOf<String>()
+        val words = clean.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        var current = ""
+
+        fun pushLongWord(word: String) {
+            var remaining = word
+            while (remaining.isNotEmpty()) {
+                val count = paint.breakText(remaining, true, maxWidth, null).coerceAtLeast(1)
+                result.add(remaining.substring(0, count))
+                remaining = remaining.substring(count)
+            }
+        }
+
+        for (word in words) {
+            val candidate = if (current.isEmpty()) word else "$current $word"
+            if (paint.measureText(candidate) <= maxWidth) {
+                current = candidate
+            } else {
+                if (current.isNotEmpty()) {
+                    result.add(current)
+                    current = ""
+                }
+                if (paint.measureText(word) <= maxWidth) {
+                    current = word
+                } else {
+                    pushLongWord(word)
+                }
+            }
+        }
+        if (current.isNotEmpty()) result.add(current)
+        return result.ifEmpty { listOf(clean) }
+    }
+
+    private fun wrapPaperChips(papers: List<String>, paint: Paint, maxWidth: Float): List<List<String>> {
+        if (papers.isEmpty()) return emptyList()
+        val rows = mutableListOf<List<String>>()
+        var currentRow = mutableListOf<String>()
+        var usedW = 0f
+        for (cat in papers) {
+            val chipW = paint.measureText(cat) + 20f
+            val needed = if (currentRow.isEmpty()) chipW else chipW + 10f
+            if (currentRow.isNotEmpty() && usedW + needed > maxWidth) {
+                rows.add(currentRow)
+                currentRow = mutableListOf(cat)
+                usedW = chipW
+            } else {
+                currentRow.add(cat)
+                usedW += needed
+            }
+        }
+        if (currentRow.isNotEmpty()) rows.add(currentRow)
+        return rows
     }
 
     private fun centeredBaseline(top: Float, boxH: Float, paint: Paint): Float {
@@ -303,6 +364,29 @@ object LinePhotoGenerator {
         val width = 1000
         val pad = 28f
         val innerW = width - pad * 2
+        val houseColW = 340f
+        val houseTextMaxW = houseColW - 32f
+        val paperColMaxW = innerW - houseColW - 28f
+
+        val gujFont = ResourcesCompat.getFont(context, R.font.noto_sans_gujarati) ?: Typeface.DEFAULT
+        val boldFont = Typeface.create(gujFont, Typeface.BOLD)
+        val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = boldFont }
+
+        // Pre-measure every HouseRow so long house numbers wrap cleanly & NEVER spill into Paper Category!
+        for (blk in blocks) {
+            if (blk is PhotoBlock.HouseRow) {
+                measurePaint.textSize = 23f
+                val lines = wrapTextToWidth(blk.house, measurePaint, houseTextMaxW)
+                measurePaint.textSize = 21f
+                val chipRows = wrapPaperChips(blk.papers, measurePaint, paperColMaxW)
+                blk.wrappedHouseLines = lines
+                blk.paperChipRows = chipRows
+                val houseH = lines.size * 28f + 16f
+                val papersH = (chipRows.size * 34f) + ((chipRows.size - 1).coerceAtLeast(0) * 6f) + 12f
+                blk.height = maxOf(46f, houseH, papersH)
+            }
+        }
+
         val headerBoxTop = 24f
         val headerBoxHeight = 106f
         val contentStartY = headerBoxTop + headerBoxHeight + 18f
@@ -311,8 +395,6 @@ object LinePhotoGenerator {
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val gujFont = ResourcesCompat.getFont(context, R.font.noto_sans_gujarati) ?: Typeface.DEFAULT
-        val boldFont = Typeface.create(gujFont, Typeface.BOLD)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
@@ -350,7 +432,6 @@ object LinePhotoGenerator {
             return bitmap
         }
 
-        val houseColW = 264f
         val borderColor = Color.parseColor("#475569")
 
         for (b in blocks) {
@@ -428,23 +509,49 @@ object LinePhotoGenerator {
                     canvas.drawRect(rect, strokePaint)
                     canvas.drawLine(pad + houseColW, y, pad + houseColW, y + b.height, strokePaint)
 
+                    // Strictly clip & draw wrapped house number text inside left column ONLY
                     val houseColor = catHexColors[b.papers.firstOrNull()] ?: Color.parseColor("#0F172A")
+                    val lines = b.wrappedHouseLines.ifEmpty { listOf(b.house) }
                     paint.color = houseColor
-                    paint.textSize = 26f
+                    paint.textSize = 23f
                     paint.typeface = boldFont
-                    canvas.drawText(b.house, pad + 18f, centeredBaseline(y, b.height, paint), paint)
+                    val lineH = 28f
+                    val totalTextH = lines.size * lineH
+                    val startTop = y + (b.height - totalTextH) / 2f
 
-                    var px = pad + houseColW + 16f
-                    paint.textSize = 22f
-                    for (cat in b.papers) {
-                        val tw = paint.measureText(cat)
-                        val chipRect = RectF(px, y + 8f, px + tw + 20f, y + b.height - 8f)
-                        paint.color = catHexColors[cat] ?: Color.parseColor("#0F4C81")
-                        canvas.drawRoundRect(chipRect, 6f, 6f, paint)
-                        paint.color = Color.WHITE
-                        canvas.drawText(cat, px + 10f, centeredBaseline(chipRect.top, chipRect.height(), paint), paint)
-                        px += tw + 30f
+                    canvas.save()
+                    canvas.clipRect(pad + 6f, y + 2f, pad + houseColW - 8f, y + b.height - 2f)
+                    lines.forEachIndexed { idx, lineText ->
+                        val base = centeredBaseline(startTop + idx * lineH, lineH, paint)
+                        canvas.drawText(lineText, pad + 16f, base, paint)
                     }
+                    canvas.restore()
+
+                    // Strictly clip & draw wrapped paper category chips inside right column ONLY
+                    val chipRows = b.paperChipRows.ifEmpty { listOf(b.papers) }
+                    val chipH = 34f
+                    val chipGapY = 6f
+                    val totalChipsH = chipRows.size * chipH + (chipRows.size - 1).coerceAtLeast(0) * chipGapY
+                    var rowTop = y + (b.height - totalChipsH) / 2f
+
+                    canvas.save()
+                    canvas.clipRect(pad + houseColW + 4f, y + 2f, width - pad - 4f, y + b.height - 2f)
+                    paint.textSize = 21f
+                    paint.typeface = boldFont
+                    for (chipRow in chipRows) {
+                        var px = pad + houseColW + 14f
+                        for (cat in chipRow) {
+                            val tw = paint.measureText(cat)
+                            val chipRect = RectF(px, rowTop, px + tw + 20f, rowTop + chipH)
+                            paint.color = catHexColors[cat] ?: Color.parseColor("#0F4C81")
+                            canvas.drawRoundRect(chipRect, 6f, 6f, paint)
+                            paint.color = Color.WHITE
+                            canvas.drawText(cat, px + 10f, centeredBaseline(chipRect.top, chipRect.height(), paint), paint)
+                            px += tw + 30f
+                        }
+                        rowTop += chipH + chipGapY
+                    }
+                    canvas.restore()
                 }
 
                 is PhotoBlock.TotalTable -> {
