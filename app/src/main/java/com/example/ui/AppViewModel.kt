@@ -23,6 +23,9 @@ import com.example.data.ReminderItem
 import com.example.data.Society
 import com.example.data.SyncApi
 import com.example.data.UserAccount
+import com.example.data.WhatsAppTargetConfig
+import com.example.data.WhatsAppTargetStore
+import com.example.data.WhatsAppTargetType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -514,6 +517,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val wasAllowed = prevState.db.nakulFullAccess
                     val nowAllowed = pulled.nakulFullAccess
                     val mergedPulled = CustomOrderStore.mergeInto(getApplication(), pulled)
+                    if (WhatsAppTargetStore.isValidGroupLink(mergedPulled.lockedWhatsAppGroupLink)) {
+                        WhatsAppTargetStore.save(
+                            getApplication(),
+                            WhatsAppTargetConfig(
+                                type = WhatsAppTargetType.GROUP,
+                                groupLink = mergedPulled.lockedWhatsAppGroupLink.trim(),
+                                label = mergedPulled.lockedWhatsAppGroupLabel.trim().ifBlank { "WhatsApp ગ્રુપ" }
+                            )
+                        )
+                    }
                     cache.save(u, res.value.version, mergedPulled)
                     _uiState.update { current ->
                         val curIsNakul = current.currentUser?.id == "STAFF03"
@@ -634,6 +647,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (enabled) "નકુલને બધી લાઇનની પરવાનગી: ચાલુ ✓"
             else "નકુલને બધી લાઇનની પરવાનગી: બંધ (ફક્ત સોસાયટી લાઇન)"
         )
+    }
+
+    fun saveLockedWhatsAppGroup(groupLink: String, groupLabel: String) {
+        val cleanLink = groupLink.trim()
+        val cleanLabel = groupLabel.trim().ifBlank { "WhatsApp ગ્રુપ" }
+        if (!WhatsAppTargetStore.isValidGroupLink(cleanLink)) return
+        WhatsAppTargetStore.save(
+            getApplication(),
+            WhatsAppTargetConfig(
+                type = WhatsAppTargetType.GROUP,
+                groupLink = cleanLink,
+                label = cleanLabel
+            )
+        )
+        mutateDb(immediate = true) {
+            it.copy(
+                lockedWhatsAppGroupLink = cleanLink,
+                lockedWhatsAppGroupLabel = cleanLabel
+            )
+        }
     }
 
     // ==================== SOCIETIES, BUILDINGS & WINGS ====================

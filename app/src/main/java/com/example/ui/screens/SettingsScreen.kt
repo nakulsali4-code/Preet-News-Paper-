@@ -134,7 +134,10 @@ fun SettingsScreen(
     onChangePassword: ((current: String, newPw: String, confirmPw: String) -> Pair<Boolean, String>)? = null,
     onResetPassword: ((current: String) -> Pair<Boolean, String>)? = null,
     nakulFullAccess: Boolean = false,
-    onToggleNakulFullAccess: (() -> Unit)? = null
+    onToggleNakulFullAccess: (() -> Unit)? = null,
+    lockedWhatsAppGroupLink: String = "",
+    lockedWhatsAppGroupLabel: String = "",
+    onSaveLockedWhatsAppGroup: ((link: String, label: String) -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
 
@@ -1017,21 +1020,26 @@ fun SettingsScreen(
             }
         }
 
-        // 5b. WhatsApp Target Number / Group Card
+        // 5b. Locked Single WhatsApp Group Card
         item {
+            val activeGroupStatus = if (lockedWhatsAppGroupLink.isNotBlank()) {
+                "🔒 ${lockedWhatsAppGroupLabel.ifBlank { "WhatsApp ગ્રુપ" }}"
+            } else {
+                whatsAppTargetConfig.summaryGu()
+            }
             SettingsCard(
                 icon = Icons.Rounded.Send,
-                title = "WhatsApp નંબર / ગ્રુપ",
+                title = "🔒 ફક્ત એક જ WhatsApp ગ્રુપ લોક",
                 accent = EmeraldDark
             ) {
                 Text(
-                    text = "હાલનું ટાર્ગેટ: ${whatsAppTargetConfig.summaryGu()}",
+                    text = "હાલનું ગ્રુપ: $activeGroupStatus",
                     color = SlateText,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "એન્ટ્રી સેવ કરતી વખતે કે WhatsApp બટન દબાવતા મેસેજ સીધો અહીં જશે.",
+                    text = "નવી એન્ટ્રી સેવ કર્યા પછી મેસેજ બીજે કશે નહીં જાય — ફક્ત આ એક જ ગ્રુપમાં ખુલશે (ત્રણેય સ્ટાફ માટે સિંક).",
                     color = SlateMuted,
                     fontSize = 11.sp
                 )
@@ -1046,7 +1054,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("નંબર અથવા ગ્રુપ પસંદ કરો", fontWeight = FontWeight.ExtraBold)
+                    Text("એક WhatsApp ગ્રુપ લોક કરો", fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
@@ -1056,11 +1064,14 @@ fun SettingsScreen(
 
     if (showWhatsAppTargetDialog) {
         WhatsAppTargetDialog(
+            initialGroupLink = lockedWhatsAppGroupLink,
+            initialGroupLabel = lockedWhatsAppGroupLabel,
             onDismiss = { showWhatsAppTargetDialog = false },
             onSaved = { updated ->
                 whatsAppTargetConfig = updated
                 showWhatsAppTargetDialog = false
             },
+            onSaveLockedGroup = onSaveLockedWhatsAppGroup,
             onShowToast = onShowToast
         )
     }

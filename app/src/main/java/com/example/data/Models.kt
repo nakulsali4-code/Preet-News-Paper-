@@ -228,6 +228,8 @@ data class AppDatabase(
     val reminders: List<ReminderItem> = emptyList(),
     val ownerNotes: String = "",
     val nakulFullAccess: Boolean = false,
+    val lockedWhatsAppGroupLink: String = "",
+    val lockedWhatsAppGroupLabel: String = "",
     val customPlaceOrder: List<String> = emptyList(),
     val customHouseOrder: Map<String, List<String>> = emptyMap(),
     val lineTotals: Map<String, List<Int>> = emptyMap(),
@@ -608,7 +610,8 @@ object DbJsonCodec {
             "workers", "societies", "buildings", "customers", "paperStatus",
             "paperEntries", "paperRates", "monthlyBills", "customerPayments",
             "paymentAllocations", "personalAccounts", "reminders", "ownerReminders",
-            "ownerNotes", "nakulFullAccess", "customPlaceOrder", "customHouseOrder",
+            "ownerNotes", "nakulFullAccess", "lockedWhatsAppGroupLink", "lockedWhatsAppGroupLabel",
+            "customPlaceOrder", "customHouseOrder",
             "lineTotals", "activeStaffId"
         )
         val extra = mutableMapOf<String, Any?>()
@@ -633,6 +636,8 @@ object DbJsonCodec {
             reminders = reminders,
             ownerNotes = obj.str("ownerNotes"),
             nakulFullAccess = obj.optBoolean("nakulFullAccess", false),
+            lockedWhatsAppGroupLink = obj.str("lockedWhatsAppGroupLink"),
+            lockedWhatsAppGroupLabel = obj.str("lockedWhatsAppGroupLabel"),
             customPlaceOrder = customPlaceOrder,
             customHouseOrder = customHouseOrder,
             lineTotals = lineTotals,
@@ -842,6 +847,10 @@ object DbJsonCodec {
         root.put("ownerReminders", JSONArray())
         root.put("ownerNotes", db.ownerNotes)
         root.put("nakulFullAccess", db.nakulFullAccess)
+        if (db.lockedWhatsAppGroupLink.isNotBlank()) {
+            root.put("lockedWhatsAppGroupLink", db.lockedWhatsAppGroupLink)
+            root.put("lockedWhatsAppGroupLabel", db.lockedWhatsAppGroupLabel)
+        }
         if (db.customPlaceOrder.isNotEmpty()) {
             root.put("customPlaceOrder", db.customPlaceOrder.toJsonArray())
         }

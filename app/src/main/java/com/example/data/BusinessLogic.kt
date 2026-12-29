@@ -629,85 +629,72 @@ object BusinessLogic {
         }
     }
 
-    fun openWhatsAppWithText(context: Context, text: String) {
-        val target = WhatsAppTargetStore.load(context)
+    fun openWhatsAppWithText(
+        context: Context,
+        text: String,
+        lockedGroupLink: String = "",
+        lockedGroupLabel: String = ""
+    ) {
+        val localTarget = WhatsAppTargetStore.load(context)
         val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
 
-        // 1. Direct WhatsApp phone number target (opens that exact chat with text pre-filled)
-        if (target.type == WhatsAppTargetType.NUMBER && target.phoneDigits.length >= 10) {
-            val encoded = URLEncoder.encode(text, "UTF-8")
-            val uri = Uri.parse("https://api.whatsapp.com/send?phone=${target.phoneDigits}&text=$encoded")
-            for (pkg in packages) {
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                        setPackage(pkg)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                    return
-                } catch (_: ActivityNotFoundException) {
-                    // Try next package
-                }
-            }
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                return
-            } catch (_: Exception) {
-                // Fall through to standard chooser
-            }
+        // Prefer synced single-group lock if provided, otherwise fall back to device-saved group link.
+        val effectiveGroupLink = when {
+            WhatsAppTargetStore.isValidGroupLink(lockedGroupLink) -> lockedGroupLink.trim()
+            WhatsAppTargetStore.isValidGroupLink(localTarget.groupLink) -> localTarget.groupLink.trim()
+            else -> ""
+        }
+        val effectiveGroupLabel = when {
+            lockedGroupLabel.isNotBlank() -> lockedGroupLabel.trim()
+            localTarget.label.isNotBlank() -> localTarget.label.trim()
+            else -> "WhatsApp ગ્રુપ"
         }
 
-        // 2. Saved WhatsApp group link target (copies message & opens that exact group)
-        if (target.type == WhatsAppTargetType.GROUP && WhatsAppTargetStore.isValidGroupLink(target.groupLink)) {
-            try {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                cm?.setPrimaryClip(ClipData.newPlainText("Preet News Message", text))
-                Toast.makeText(
-                    context,
-                    "મેસેજ કોપી થયો ✓ — ગ્રુપમાં પેસ્ટ કરીને મોકલો",
-                    Toast.LENGTH_LONG
-                ).show()
-            } catch (_: Exception) {
-                // Ignore clipboard failure
-            }
-            val uri = Uri.parse(target.groupLink.trim())
-            for (pkg in packages) {
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                        setPackage(pkg)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                    return
-                } catch (_: ActivityNotFoundException) {
-                    // Try next package
-                }
-            }
+        // Copy message strictly for the single locked group — NEVER opens any other number, chat, or share chooser!
+        try {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("Preet News Message", text))
+        } catch (_: Exception) {
+            // Ignore clipboard failure
         }
 
-        // 3. Default WhatsApp share chooser
+        if (effectiveGroupLink.isEmpty()) {
+            Toast.makeText(
+                context,
+                "પહેલા Settings → WhatsApp માં તમારું એક જ ગ્રુપ લિંક સેટ કરો (મેસેજ કોપી થયો છે)",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        Toast.makeText(
+            context,
+            "મેસેજ કોપી થયો ✓ — ફક્ત '$effectiveGroupLabel' ગ્રુપમાં પેસ્ટ કરીને મોકલો",
+            Toast.LENGTH_LONG
+        ).show()
+
+        val uri = Uri.parse(effectiveGroupLink)
         for (pkg in packages) {
             try {
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
+                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                     setPackage(pkg)
-                    putExtra(Intent.EXTRA_TEXT, text)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
                 return
             } catch (_: ActivityNotFoundException) {
-                // Try next WhatsApp package or fallback chooser
+                // Try next WhatsApp package
             }
         }
-        val fallback = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            Toast.makeText(
+                context,
+                "WhatsApp ગ્રુપ ખુલી શક્યું નથી (મેસેજ કોપી થયેલો છે)",
+                Toast.LENGTH_LONG
+            ).show()
         }
-        val chooser = Intent.createChooser(fallback, "WhatsApp પર મોકલો").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(chooser)
     }
 
     fun formatRupees(amount: Double): String {

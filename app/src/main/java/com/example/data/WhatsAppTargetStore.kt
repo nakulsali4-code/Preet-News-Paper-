@@ -10,28 +10,19 @@ enum class WhatsAppTargetType(val id: String) {
     GROUP("GROUP");
 
     companion object {
-        fun fromId(raw: String?): WhatsAppTargetType =
-            entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: ASK
+        fun fromId(raw: String?): WhatsAppTargetType = GROUP
     }
 }
 
 data class WhatsAppTargetConfig(
-    val type: WhatsAppTargetType = WhatsAppTargetType.ASK,
+    val type: WhatsAppTargetType = WhatsAppTargetType.GROUP,
     val phoneDigits: String = "",
     val groupLink: String = "",
     val label: String = ""
 ) {
-    fun summaryGu(): String = when (type) {
-        WhatsAppTargetType.NUMBER -> {
-            if (phoneDigits.isBlank()) "નંબર સેટ કરો"
-            else listOfNotNull(label.takeIf { it.isNotBlank() }, "+$phoneDigits").joinToString(" · ")
-        }
-        WhatsAppTargetType.GROUP -> {
-            if (groupLink.isBlank()) "ગ્રુપ લિંક સેટ કરો"
-            else label.ifBlank { "WhatsApp ગ્રુપ" }
-        }
-        WhatsAppTargetType.ASK -> "દર વખતે પસંદ કરો"
-    }
+    fun summaryGu(): String =
+        if (groupLink.isBlank()) "એક ગ્રુપ લિંક સેટ કરો"
+        else "🔒 ${label.ifBlank { "WhatsApp ગ્રુપ" }}"
 }
 
 /**

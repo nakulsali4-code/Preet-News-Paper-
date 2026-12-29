@@ -200,7 +200,13 @@ fun PreetNewsApp(
 
     LaunchedEffect(viewModel) {
         viewModel.whatsAppEvents.collect { msg ->
-            BusinessLogic.openWhatsAppWithText(context, msg)
+            val dbNow = viewModel.uiState.value.db
+            BusinessLogic.openWhatsAppWithText(
+                context = context,
+                text = msg,
+                lockedGroupLink = dbNow.lockedWhatsAppGroupLink,
+                lockedGroupLabel = dbNow.lockedWhatsAppGroupLabel
+            )
         }
     }
 
@@ -655,7 +661,10 @@ fun PreetNewsApp(
                                 nakulFullAccess = state.db.nakulFullAccess,
                                 onToggleNakulFullAccess = if (currentUser.isOwner) {
                                     viewModel::toggleNakulFullAccess
-                                } else null
+                                } else null,
+                                lockedWhatsAppGroupLink = state.db.lockedWhatsAppGroupLink,
+                                lockedWhatsAppGroupLabel = state.db.lockedWhatsAppGroupLabel,
+                                onSaveLockedWhatsAppGroup = viewModel::saveLockedWhatsAppGroup
                             )
                         } else {
                             when (state.currentTab) {
@@ -686,6 +695,7 @@ fun PreetNewsApp(
                                     onClearPhoto = viewModel::clearGeneratedPhoto,
                                     onReorderPlaces = viewModel::saveCustomPlaceOrder,
                                     onReorderHouses = viewModel::saveCustomHouseOrder,
+                                    onSaveLockedWhatsAppGroup = viewModel::saveLockedWhatsAppGroup,
                                     onShowToast = viewModel::showToast
                                 )
 

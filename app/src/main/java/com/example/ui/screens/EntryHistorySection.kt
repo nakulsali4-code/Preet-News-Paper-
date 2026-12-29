@@ -108,6 +108,7 @@ fun EntryHistorySection(
     onDeleteHouse: (buildingId: String, houseNumber: String) -> Unit,
     onReorderPlaces: (lineName: String, orderedIds: List<String>) -> Unit = { _, _ -> },
     onReorderHouses: (buildingId: String, orderedHouses: List<String>) -> Unit = { _, _ -> },
+    onSaveLockedWhatsAppGroup: ((link: String, label: String) -> Unit)? = null,
     onShowToast: (String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -168,7 +169,12 @@ fun EntryHistorySection(
     }
 
     fun sendWhatsApp(text: String) {
-        BusinessLogic.openWhatsAppWithText(context, text)
+        BusinessLogic.openWhatsAppWithText(
+            context = context,
+            text = text,
+            lockedGroupLink = db.lockedWhatsAppGroupLink,
+            lockedGroupLabel = db.lockedWhatsAppGroupLabel
+        )
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -755,11 +761,14 @@ fun EntryHistorySection(
 
     if (showWhatsAppTargetDialog) {
         WhatsAppTargetDialog(
+            initialGroupLink = db.lockedWhatsAppGroupLink,
+            initialGroupLabel = db.lockedWhatsAppGroupLabel,
             onDismiss = { showWhatsAppTargetDialog = false },
             onSaved = { updated ->
                 whatsAppTarget = updated
                 showWhatsAppTargetDialog = false
             },
+            onSaveLockedGroup = onSaveLockedWhatsAppGroup,
             onShowToast = onShowToast
         )
     }

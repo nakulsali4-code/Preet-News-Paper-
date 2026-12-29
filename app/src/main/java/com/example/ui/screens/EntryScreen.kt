@@ -118,6 +118,7 @@ fun EntryScreen(
     onClearPhoto: () -> Unit,
     onReorderPlaces: (lineName: String, orderedIds: List<String>) -> Unit = { _, _ -> },
     onReorderHouses: (buildingId: String, orderedHouses: List<String>) -> Unit = { _, _ -> },
+    onSaveLockedWhatsAppGroup: ((link: String, label: String) -> Unit)? = null,
     onShowToast: (String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -524,9 +525,14 @@ fun EntryScreen(
                             }
                         }
 
-                        // Clarifying line: WhatsApp opens ONLY after saving!
+                        // Clarifying line: WhatsApp opens ONLY after saving and ONLY to the locked group!
+                        val waStatus = if (db.lockedWhatsAppGroupLink.isNotBlank()) {
+                            "🔒 ${db.lockedWhatsAppGroupLabel.ifBlank { "WhatsApp ગ્રુપ" }}"
+                        } else {
+                            whatsAppTarget.summaryGu()
+                        }
                         Text(
-                            text = "સેવ થયા પછી જ WhatsApp મેસેજ ખુલશે · ${whatsAppTarget.summaryGu()}",
+                            text = "સેવ થયા પછી ફક્ત આ જ ગ્રુપમાં ખુલશે · $waStatus",
                             color = EmeraldDark,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -1209,6 +1215,7 @@ fun EntryScreen(
                     onDeleteHouse = onDeleteHouse,
                     onReorderPlaces = onReorderPlaces,
                     onReorderHouses = onReorderHouses,
+                    onSaveLockedWhatsAppGroup = onSaveLockedWhatsAppGroup,
                     onShowToast = onShowToast
                 )
             }
@@ -1248,11 +1255,14 @@ fun EntryScreen(
 
     if (showWhatsAppTargetDialog) {
         WhatsAppTargetDialog(
+            initialGroupLink = db.lockedWhatsAppGroupLink,
+            initialGroupLabel = db.lockedWhatsAppGroupLabel,
             onDismiss = { showWhatsAppTargetDialog = false },
             onSaved = { updated ->
                 whatsAppTarget = updated
                 showWhatsAppTargetDialog = false
             },
+            onSaveLockedGroup = onSaveLockedWhatsAppGroup,
             onShowToast = onShowToast
         )
     }
