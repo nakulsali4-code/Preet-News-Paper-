@@ -137,6 +137,7 @@ fun SettingsScreen(
     onToggleNakulFullAccess: (() -> Unit)? = null,
     lockedWhatsAppGroupLink: String = "",
     lockedWhatsAppGroupLabel: String = "",
+    canEditLockedWhatsAppGroup: Boolean = false,
     onSaveLockedWhatsAppGroup: ((link: String, label: String) -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
@@ -157,6 +158,19 @@ fun SettingsScreen(
     var screenOnSuvichar by remember { mutableStateOf(SuvicharManager.isScreenOnEnabled(context)) }
     var showWhatsAppTargetDialog by remember { mutableStateOf(false) }
     var whatsAppTargetConfig by remember { mutableStateOf(WhatsAppTargetStore.load(context)) }
+    val settingsLifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var autoSelectOn by remember {
+        mutableStateOf(com.example.whatsapp.WhatsAppAutoSelectState.isServiceEnabled(context))
+    }
+    androidx.compose.runtime.DisposableEffect(settingsLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                autoSelectOn = com.example.whatsapp.WhatsAppAutoSelectState.isServiceEnabled(context)
+            }
+        }
+        settingsLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { settingsLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var hasNotifPermission by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1020,7 +1034,7 @@ fun SettingsScreen(
             }
         }
 
-        // 5b. Locked Single WhatsApp Group Card
+        // 5b. Locked Single WhatsApp Group Card (Editable ONLY by Nakul)
         item {
             val activeGroupStatus = if (lockedWhatsAppGroupLink.isNotBlank()) {
                 "🔒 ${lockedWhatsAppGroupLabel.ifBlank { "WhatsApp ગ્રુપ" }}"
@@ -1039,22 +1053,70 @@ fun SettingsScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "નવી એન્ટ્રી સેવ કર્યા પછી મેસેજ બીજે કશે નહીં જાય — ફક્ત આ એક જ ગ્રુપમાં ખુલશે (ત્રણેય સ્ટાફ માટે સિંક).",
+                    text = if (canEditLockedWhatsAppGroup) {
+                        "ફક્ત નકુલ જ આ ગ્રુપ સિલેક્ટ કે બદલી શકે છે. અહીં લોક કરેલા એક જ ગ્રુપમાં બધાના ફોનમાંથી મેસેજ જશે."
+                    } else {
+                        "🔒 ફક્ત નકુલ જ WhatsApp ગ્રુપ સિલેક્ટ કે બદલી શકે છે. તમારા બધા મેસેજ ફક્ત આ જ ગ્રુપમાં જશે."
+                    },
                     color = SlateMuted,
                     fontSize = 11.sp
                 )
-                Button(
-                    onClick = { showWhatsAppTargetDialog = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("settings_whatsapp_target_button")
+                Surface(
+                    color = if (autoSelectOn) Color(0xFFECFDF5) else Color(0xFFFFFBEB),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (autoSelectOn) EmeraldGreen.copy(alpha = 0.5f) else Color(0xFFD97706).copy(alpha = 0.6f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("એક WhatsApp ગ્રુપ લોક કરો", fontWeight = FontWeight.ExtraBold)
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (autoSelectOn) {
+                                "✓ ઓટો ગ્રુપ સિલેક્ટ ચાલુ છે (અન્ય ગ્રુપમાં નહીં જાય)"
+                            } else {
+                                "⚠️ ઓટો ગ્રુપ સિલેક્ટ બંધ છે — આ ફોનમાં એકવાર ચાલુ કરો"
+                            },
+                            color = if (autoSelectOn) EmeraldDark else Color(0xFF92400E),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (!autoSelectOn) {
+                            OutlinedButton(
+                                onClick = { com.example.whatsapp.WhatsAppAutoSelectState.openAccessibilitySettings(context) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_enable_auto_select_button")
+                            ) {
+                                Text(
+                                    text = "ઓટો ગ્રુપ સિલેક્ટ ચાલુ કરો",
+                                    color = Color(0xFF92400E),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+                if (canEditLockedWhatsAppGroup) {
+                    Button(
+                        onClick = { showWhatsAppTargetDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_whatsapp_target_button")
+                    ) {
+                        Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("એક WhatsApp ગ્રુપ લોક કરો", fontWeight = FontWeight.ExtraBold)
+                    }
                 }
             }
         }
@@ -1062,7 +1124,7 @@ fun SettingsScreen(
         item { Spacer(modifier = Modifier.height(16.dp)) }
     }
 
-    if (showWhatsAppTargetDialog) {
+    if (showWhatsAppTargetDialog && canEditLockedWhatsAppGroup) {
         WhatsAppTargetDialog(
             initialGroupLink = lockedWhatsAppGroupLink,
             initialGroupLabel = lockedWhatsAppGroupLabel,

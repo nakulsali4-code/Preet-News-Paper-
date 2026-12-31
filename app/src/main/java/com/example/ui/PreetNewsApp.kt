@@ -115,6 +115,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.ApprovedEmailsDialog
+import com.example.ui.components.BuildInProgressBlockScreen
 import com.example.ui.components.ForceUpdateScreen
 import com.example.ui.components.UpdateCheckDialog
 import com.example.ui.components.WhatsAppSendDialog
@@ -177,6 +178,7 @@ fun PreetNewsApp(
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var requiredUpdate by remember { mutableStateOf<UpdateCheckResult.Found?>(null) }
+    var activeBuild by remember { mutableStateOf<com.example.data.BuildInProgress?>(null) }
     var updateCheckTick by remember { mutableIntStateOf(0) }
     var isRecheckingUpdate by remember { mutableStateOf(false) }
 
@@ -188,7 +190,7 @@ fun PreetNewsApp(
         onDispose { firebaseAuth.removeAuthStateListener(listener) }
     }
 
-    // Automatically re-check for updates every time the app starts or returns to foreground.
+    // Automatically re-check for active builds and updates every time the app starts or returns to foreground.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -216,6 +218,8 @@ fun PreetNewsApp(
             if (!cloudTarget.isNullOrBlank()) {
                 AppUpdater.saveTarget(context, cloudTarget)
             }
+            val runningBuild = AppUpdater.checkBuildInProgress(context, cloudTarget)
+            activeBuild = runningBuild
             val check = AppUpdater.checkLatestUpdate(context, cloudTarget)
             when (check) {
                 is UpdateCheckResult.Found -> {
@@ -232,6 +236,21 @@ fun PreetNewsApp(
         } finally {
             isRecheckingUpdate = false
         }
+    }
+
+    // Auto-poll every 20 seconds while a build is running so the app switches straight to ForceUpdateScreen when ready.
+    LaunchedEffect(activeBuild != null) {
+        if (activeBuild != null) {
+            while (true) {
+                kotlinx.coroutines.delay(20_000L)
+                updateCheckTick++
+            }
+        }
+    }
+
+    // Keep ViewModel mutation guard synced with update/build lock state.
+    LaunchedEffect(activeBuild, requiredUpdate) {
+        viewModel.isLockedForUpdateOrBuild = (activeBuild != null || requiredUpdate != null)
     }
 
     // Attempt silent Google Sign-In once on cold start when no session exists yet.
@@ -292,6 +311,17 @@ fun PreetNewsApp(
         toasts.collect { toast ->
             snackbarHostState.showSnackbar(message = toast.message)
         }
+    }
+
+    // Active build gate: blocks opening the app or making ANY entry while an APK build/update is running.
+    val currentBuild = activeBuild
+    if (currentBuild != null) {
+        BuildInProgressBlockScreen(
+            build = currentBuild,
+            isRechecking = isRecheckingUpdate,
+            onRecheck = { updateCheckTick++ }
+        )
+        return
     }
 
     // Mandatory update gate: blocks the entire app until the newer APK version is installed.
@@ -382,6 +412,9 @@ fun PreetNewsApp(
     val verifiedGoogleEmail = currentGate.email
     val isCreatorAccount = isCreatorEmail(verifiedGoogleEmail)
     val googleUid = firebaseUser!!.uid
+    LaunchedEffect(isCreatorAccount) {
+        viewModel.setCreatorDevice(isCreatorAccount)
+    }
 
     key(googleUid) {
         val currentUser = state.currentUser
@@ -663,6 +696,7 @@ fun PreetNewsApp(
                                 } else null,
                                 lockedWhatsAppGroupLink = state.db.lockedWhatsAppGroupLink,
                                 lockedWhatsAppGroupLabel = state.db.lockedWhatsAppGroupLabel,
+                                canEditLockedWhatsAppGroup = isCreatorAccount || currentUser.id == "STAFF03",
                                 onSaveLockedWhatsAppGroup = viewModel::saveLockedWhatsAppGroup
                             )
                         } else {
@@ -694,6 +728,7 @@ fun PreetNewsApp(
                                     onClearPhoto = viewModel::clearGeneratedPhoto,
                                     onReorderPlaces = viewModel::saveCustomPlaceOrder,
                                     onReorderHouses = viewModel::saveCustomHouseOrder,
+                                    canEditLockedWhatsAppGroup = isCreatorAccount || currentUser.id == "STAFF03",
                                     onSaveLockedWhatsAppGroup = viewModel::saveLockedWhatsAppGroup,
                                     onShowToast = viewModel::showToast
                                 )
@@ -760,7 +795,12 @@ fun PreetNewsApp(
                     lockedGroupLabel = state.db.lockedWhatsAppGroupLabel,
                     onSendDirect = {
                         pendingWhatsAppText = null
-                        BusinessLogic.openWhatsAppDirectText(context, msgText)
+                        BusinessLogic.openWhatsAppDirectText(
+                            context = context,
+                            text = msgText,
+                            lockedGroupLink = state.db.lockedWhatsAppGroupLink,
+                            lockedGroupLabel = state.db.lockedWhatsAppGroupLabel
+                        )
                     },
                     onOpenLockedGroup = {
                         BusinessLogic.openLockedWhatsAppGroup(

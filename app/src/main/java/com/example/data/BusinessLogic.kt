@@ -687,8 +687,39 @@ object BusinessLogic {
 
     /**
      * Opens WhatsApp directly with the message pre-filled (NO manual clipboard copy required!).
+     * Strictly requires a Nakul-locked single group — refuses to open WhatsApp if no group is locked.
+     * Arms the one-shot auto-select helper so ONLY that exact locked group is selected inside WhatsApp.
      */
-    fun openWhatsAppDirectText(context: Context, text: String) {
+    fun openWhatsAppDirectText(
+        context: Context,
+        text: String,
+        lockedGroupLink: String = "",
+        lockedGroupLabel: String = ""
+    ): Boolean {
+        val localTarget = WhatsAppTargetStore.load(context)
+        val effectiveGroupLink = when {
+            WhatsAppTargetStore.isValidGroupLink(lockedGroupLink) -> lockedGroupLink.trim()
+            WhatsAppTargetStore.isValidGroupLink(localTarget.groupLink) -> localTarget.groupLink.trim()
+            else -> ""
+        }
+        val effectiveGroupLabel = when {
+            lockedGroupLabel.isNotBlank() -> lockedGroupLabel.trim()
+            localTarget.label.isNotBlank() -> localTarget.label.trim()
+            else -> ""
+        }
+        if (effectiveGroupLink.isEmpty() || effectiveGroupLabel.isEmpty()) {
+            Toast.makeText(
+                context,
+                "પહેલા નકુલ દ્વારા WhatsApp ગ્રુપ અને તેનું સાચું નામ લોક કરવું જરૂરી છે",
+                Toast.LENGTH_LONG
+            ).show()
+            return false
+        }
+        if (com.example.whatsapp.WhatsAppAutoSelectState.isServiceEnabled(context)) {
+            com.example.whatsapp.WhatsAppAutoSelectState.arm(effectiveGroupLabel)
+        } else {
+            com.example.whatsapp.WhatsAppAutoSelectState.disarm()
+        }
         val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
         for (pkg in packages) {
             try {
@@ -699,12 +730,14 @@ object BusinessLogic {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
-                return
+                return true
             } catch (_: ActivityNotFoundException) {
                 // Try next WhatsApp package
             }
         }
+        com.example.whatsapp.WhatsAppAutoSelectState.disarm()
         Toast.makeText(context, "WhatsApp આ ફોનમાં મળ્યું નથી", Toast.LENGTH_LONG).show()
+        return false
     }
 
     /**
@@ -729,7 +762,7 @@ object BusinessLogic {
         if (effectiveGroupLink.isEmpty()) {
             Toast.makeText(
                 context,
-                "પહેલા Settings → WhatsApp માં તમારું ગ્રુપ લિંક સેટ કરો",
+                "પહેલા નકુલ દ્વારા Settings → WhatsApp માં ગ્રુપ લિંક લોક કરવું જરૂરી છે",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -761,8 +794,7 @@ object BusinessLogic {
         lockedGroupLink: String = "",
         lockedGroupLabel: String = ""
     ) {
-        // Direct WhatsApp send with pre-filled text (no clipboard copy).
-        openWhatsAppDirectText(context, text)
+        openWhatsAppDirectText(context, text, lockedGroupLink, lockedGroupLabel)
     }
 
     fun formatRupees(amount: Double): String {

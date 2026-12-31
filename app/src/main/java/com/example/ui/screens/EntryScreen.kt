@@ -118,6 +118,7 @@ fun EntryScreen(
     onClearPhoto: () -> Unit,
     onReorderPlaces: (lineName: String, orderedIds: List<String>) -> Unit = { _, _ -> },
     onReorderHouses: (buildingId: String, orderedHouses: List<String>) -> Unit = { _, _ -> },
+    canEditLockedWhatsAppGroup: Boolean = false,
     onSaveLockedWhatsAppGroup: ((link: String, label: String) -> Unit)? = null,
     onShowToast: (String, Boolean) -> Unit
 ) {
@@ -496,20 +497,22 @@ fun EntryScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("એન્ટ્રી સેવ કરો", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, maxLines = 1)
                             }
-                            Surface(
-                                color = Color(0xFFECFDF5),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.55f))
-                            ) {
-                                IconButton(
-                                    onClick = { showWhatsAppTargetDialog = true },
-                                    modifier = Modifier.testTag("entry_whatsapp_target_button")
+                            if (canEditLockedWhatsAppGroup) {
+                                Surface(
+                                    color = Color(0xFFECFDF5),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.55f))
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = "WhatsApp નંબર/ગ્રુપ સેટ કરો",
-                                        tint = EmeraldDark
-                                    )
+                                    IconButton(
+                                        onClick = { showWhatsAppTargetDialog = true },
+                                        modifier = Modifier.testTag("entry_whatsapp_target_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Tune,
+                                            contentDescription = "WhatsApp ગ્રુપ લોક કરો (નકુલ)",
+                                            tint = EmeraldDark
+                                        )
+                                    }
                                 }
                             }
                             OutlinedButton(
@@ -1276,6 +1279,7 @@ fun EntryScreen(
                     onDeleteHouse = onDeleteHouse,
                     onReorderPlaces = onReorderPlaces,
                     onReorderHouses = onReorderHouses,
+                    canEditLockedWhatsAppGroup = canEditLockedWhatsAppGroup,
                     onSaveLockedWhatsAppGroup = onSaveLockedWhatsAppGroup,
                     onShowToast = onShowToast
                 )
@@ -1315,7 +1319,7 @@ fun EntryScreen(
         item { Spacer(modifier = Modifier.height(6.dp)) }
     }
 
-    if (showWhatsAppTargetDialog) {
+    if (showWhatsAppTargetDialog && canEditLockedWhatsAppGroup) {
         WhatsAppTargetDialog(
             initialGroupLink = db.lockedWhatsAppGroupLink,
             initialGroupLabel = db.lockedWhatsAppGroupLabel,

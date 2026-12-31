@@ -111,6 +111,7 @@ fun EntryHistorySection(
     onDeleteHouse: (buildingId: String, houseNumber: String) -> Unit,
     onReorderPlaces: (lineName: String, orderedIds: List<String>) -> Unit = { _, _ -> },
     onReorderHouses: (buildingId: String, orderedHouses: List<String>) -> Unit = { _, _ -> },
+    canEditLockedWhatsAppGroup: Boolean = false,
     onSaveLockedWhatsAppGroup: ((link: String, label: String) -> Unit)? = null,
     onShowToast: (String, Boolean) -> Unit
 ) {
@@ -238,20 +239,22 @@ fun EntryHistorySection(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("આજની", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
-                    Surface(
-                        color = Color(0xFFECFDF5),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.55f))
-                    ) {
-                        IconButton(
-                            onClick = { showWhatsAppTargetDialog = true },
-                            modifier = Modifier.testTag("history_whatsapp_target_button")
+                    if (canEditLockedWhatsAppGroup) {
+                        Surface(
+                            color = Color(0xFFECFDF5),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.55f))
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = "WhatsApp નંબર/ગ્રુપ પસંદ કરો",
-                                tint = EmeraldDark
-                            )
+                            IconButton(
+                                onClick = { showWhatsAppTargetDialog = true },
+                                modifier = Modifier.testTag("history_whatsapp_target_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = "WhatsApp ગ્રુપ લોક કરો (નકુલ)",
+                                    tint = EmeraldDark
+                                )
+                            }
                         }
                     }
                 }
@@ -829,7 +832,12 @@ fun EntryHistorySection(
             lockedGroupLabel = db.lockedWhatsAppGroupLabel,
             onSendDirect = {
                 pendingWhatsAppText = null
-                BusinessLogic.openWhatsAppDirectText(context, msgText)
+                BusinessLogic.openWhatsAppDirectText(
+                    context = context,
+                    text = msgText,
+                    lockedGroupLink = db.lockedWhatsAppGroupLink,
+                    lockedGroupLabel = db.lockedWhatsAppGroupLabel
+                )
             },
             onOpenLockedGroup = {
                 BusinessLogic.openLockedWhatsAppGroup(
@@ -842,7 +850,7 @@ fun EntryHistorySection(
         )
     }
 
-    if (showWhatsAppTargetDialog) {
+    if (showWhatsAppTargetDialog && canEditLockedWhatsAppGroup) {
         WhatsAppTargetDialog(
             initialGroupLink = db.lockedWhatsAppGroupLink,
             initialGroupLabel = db.lockedWhatsAppGroupLabel,

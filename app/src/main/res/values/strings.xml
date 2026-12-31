@@ -19,4 +19,5 @@
     <string name="cd_lock">Toggle password visibility</string>
     <string name="cd_notes">Owner notes and reminders</string>
     <string name="suvichar_widget_desc">દર વખતે આખો સુવિચાર હોમ સ્ક્રીન પર જુઓ</string>
+    <string name="wa_auto_select_desc">PREET NEWS માંથી WhatsApp પર મોકલતી વખતે ફક્ત નકુલે લોક કરેલું એક જ ગ્રુપ આપોઆપ સિલેક્ટ કરે છે.</string>
 </resources>

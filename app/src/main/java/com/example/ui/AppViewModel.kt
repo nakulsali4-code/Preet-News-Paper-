@@ -572,7 +572,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    @Volatile
+    var isLockedForUpdateOrBuild: Boolean = false
+
+    @Volatile
+    private var isCreatorDevice: Boolean = false
+
+    fun setCreatorDevice(isCreator: Boolean) {
+        isCreatorDevice = isCreator
+    }
+
+    fun canManageWhatsAppGroup(): Boolean {
+        return isCreatorDevice || _uiState.value.currentUser?.id == "STAFF03"
+    }
+
     private fun mutateDb(immediate: Boolean = false, transform: (AppDatabase) -> AppDatabase) {
+        if (isLockedForUpdateOrBuild) {
+            showToast("એપ અપડેટ / બિલ્ડ ચાલુ છે — હાલ કોઈ ફેરફાર કે એન્ટ્રી નહીં થાય", isError = true)
+            return
+        }
         val updated = transform(_uiState.value.db)
         _uiState.update { it.copy(db = updated) }
         authUser?.let { u -> cache.save(u, _uiState.value.syncVersion, updated) }
@@ -651,9 +669,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveLockedWhatsAppGroup(groupLink: String, groupLabel: String) {
+        if (!canManageWhatsAppGroup()) {
+            showToast("ફક્ત નકુલ જ WhatsApp ગ્રુપ સિલેક્ટ કે બદલી શકે છે", isError = true)
+            return
+        }
         val cleanLink = groupLink.trim()
-        val cleanLabel = groupLabel.trim().ifBlank { "WhatsApp ગ્રુપ" }
-        if (!WhatsAppTargetStore.isValidGroupLink(cleanLink)) return
+        val cleanLabel = groupLabel.trim()
+        if (cleanLabel.isEmpty() || !WhatsAppTargetStore.isValidGroupLink(cleanLink)) return
         WhatsAppTargetStore.save(
             getApplication(),
             WhatsAppTargetConfig(
@@ -830,6 +852,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         custName: String,
         custMobile: String
     ): Boolean {
+        if (isLockedForUpdateOrBuild) {
+            showToast("એપ અપડેટ / બિલ્ડ ચાલુ છે — હાલ કોઈ એન્ટ્રી નહીં થાય", isError = true)
+            return false
+        }
         val db = _uiState.value.db
         val building = db.buildings.firstOrNull { it.buildingId == buildingId }
         if (building == null) {

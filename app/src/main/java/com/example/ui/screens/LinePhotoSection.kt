@@ -359,7 +359,13 @@ fun LinePhotoSection(
             lockedGroupLabel = state.db.lockedWhatsAppGroupLabel,
             onSendDirect = {
                 pendingSharePhotos = null
-                LinePhotoGenerator.shareToWhatsApp(context, shareList, shareTitle)
+                LinePhotoGenerator.shareToWhatsApp(
+                    context = context,
+                    photos = shareList,
+                    title = shareTitle,
+                    lockedGroupLink = state.db.lockedWhatsAppGroupLink,
+                    lockedGroupLabel = state.db.lockedWhatsAppGroupLabel
+                )
             },
             onOpenLockedGroup = {
                 BusinessLogic.openLockedWhatsAppGroup(

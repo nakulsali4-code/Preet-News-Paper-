@@ -671,10 +671,36 @@ object LinePhotoGenerator {
     }
 
     /**
-     * Opens WhatsApp directly with generated photo(s) attached — ready to send with one tap!
+     * Opens WhatsApp directly with generated photo(s) attached and arms the locked-group helper.
+     * Strictly requires a Nakul-locked single group — never falls back to a generic chooser.
      */
-    fun shareToWhatsApp(context: Context, photos: List<GeneratedLinePhoto>, title: String = "લાઇન લિસ્ટ ફોટો"): Boolean {
+    fun shareToWhatsApp(
+        context: Context,
+        photos: List<GeneratedLinePhoto>,
+        title: String = "લાઇન લિસ્ટ ફોટો",
+        lockedGroupLink: String = "",
+        lockedGroupLabel: String = ""
+    ): Boolean {
         if (photos.isEmpty()) return false
+        val localTarget = WhatsAppTargetStore.load(context)
+        val effectiveGroupLink = when {
+            WhatsAppTargetStore.isValidGroupLink(lockedGroupLink) -> lockedGroupLink.trim()
+            WhatsAppTargetStore.isValidGroupLink(localTarget.groupLink) -> localTarget.groupLink.trim()
+            else -> ""
+        }
+        val effectiveGroupLabel = when {
+            lockedGroupLabel.isNotBlank() -> lockedGroupLabel.trim()
+            localTarget.label.isNotBlank() -> localTarget.label.trim()
+            else -> ""
+        }
+        if (effectiveGroupLink.isEmpty() || effectiveGroupLabel.isEmpty()) {
+            android.widget.Toast.makeText(
+                context,
+                "પહેલા નકુલ દ્વારા WhatsApp ગ્રુપ અને તેનું સાચું નામ લોક કરવું જરૂરી છે",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            return false
+        }
         val dir = File(context.cacheDir, "shared_images").apply { mkdirs() }
         val uris = ArrayList<Uri>()
         val stamp = System.currentTimeMillis() % 100000
@@ -684,6 +710,11 @@ object LinePhotoGenerator {
                 p.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
             uris.add(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file))
+        }
+        if (com.example.whatsapp.WhatsAppAutoSelectState.isServiceEnabled(context)) {
+            com.example.whatsapp.WhatsAppAutoSelectState.arm(effectiveGroupLabel)
+        } else {
+            com.example.whatsapp.WhatsAppAutoSelectState.disarm()
         }
         val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
         for (pkg in packages) {
@@ -711,8 +742,8 @@ object LinePhotoGenerator {
                 // Try next WhatsApp package
             }
         }
-        // Fallback to standard chooser if neither WhatsApp package is installed
-        shareMultipleBitmaps(context, photos, title)
+        com.example.whatsapp.WhatsAppAutoSelectState.disarm()
+        android.widget.Toast.makeText(context, "WhatsApp આ ફોનમાં મળ્યું નથી", android.widget.Toast.LENGTH_LONG).show()
         return false
     }
 

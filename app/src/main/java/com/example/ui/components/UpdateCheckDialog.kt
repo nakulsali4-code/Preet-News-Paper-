@@ -714,3 +714,157 @@ fun ForceUpdateScreen(
         }
     }
 }
+
+/**
+ * Full-screen blocker shown while a new APK build / update is actively running on GitHub Actions.
+ * Prevents opening the app or making any entries until the build finishes and the latest update is installed.
+ */
+@Composable
+fun BuildInProgressBlockScreen(
+    build: com.example.data.BuildInProgress,
+    isRechecking: Boolean,
+    onRecheck: () -> Unit
+) {
+    androidx.activity.compose.BackHandler(enabled = true) {
+        // Intentionally blocked while update/build is in progress.
+    }
+
+    Surface(
+        color = RoyalNavy,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("build_in_progress_block_screen")
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Surface(
+                    color = AmberGold.copy(alpha = 0.2f),
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    border = BorderStroke(2.dp, AmberGold),
+                    modifier = Modifier.size(88.dp)
+                ) {
+                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            color = AmberGold,
+                            strokeWidth = 4.dp,
+                            modifier = Modifier.size(44.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    text = "PREET NEWS PAPER",
+                    color = AmberGold,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "એપ અપડેટ / બિલ્ડ ચાલુ છે",
+                    color = Color.White,
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Surface(
+                    color = Color.White,
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 10.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            color = Color(0xFFFFFBEB),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.5.dp, Color(0xFFD97706)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "⏳ ${build.runName.ifBlank { "નવું APK બિલ્ડ થઈ રહ્યું છે" }}",
+                                    color = Color(0xFF92400E),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 14.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                                Text(
+                                    text = "સ્થિતિ: ${build.status}",
+                                    color = SlateMuted,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "હાલમાં એપ અપડેટ / બિલ્ડ થઈ રહી છે.\n\nઆ સમય દરમિયાન કોઈ પણ પ્રકારની એન્ટ્રી કરી શકાશે નહીં અને એપ ખુલશે નહીં.\n\nબિલ્ડ પૂરું થાય એટલે અહીંથી જ સીધું નવું અપડેટ ડાઉનલોડ કરવાનો વિકલ્પ આવી જશે.",
+                            color = SlateText,
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+
+                        OutlinedButton(
+                            onClick = onRecheck,
+                            enabled = !isRechecking,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("build_block_recheck_button")
+                        ) {
+                            if (isRechecking) {
+                                CircularProgressIndicator(
+                                    color = RoyalNavy,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("ચેક થઈ રહ્યું છે...", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "ફરીથી ચેક કરો",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("ફરીથી ચેક કરો", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

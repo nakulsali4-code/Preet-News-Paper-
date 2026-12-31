@@ -24,6 +24,12 @@ sealed class UpdateCheckResult {
     data class Error(val message: String) : UpdateCheckResult()
 }
 
+data class BuildInProgress(
+    val runName: String,
+    val status: String,
+    val startedAt: String
+)
+
 object AppUpdater {
     private const val PREFS_NAME = "preet_updater_prefs"
     private const val KEY_REPO_OR_URL = "repo_or_apk_url"
@@ -191,6 +197,68 @@ object AppUpdater {
             }
         } catch (e: Exception) {
             UpdateCheckResult.Error("ઇન્ટરનેટ / કનેક્શન ભૂલ: ${e.message ?: "કનેક્ટ ન થઈ શકાયું"}")
+        }
+    }
+
+    /**
+     * Checks GitHub Actions workflow runs for an active/queued APK build so the app can
+     * completely block opening or making any entries while an update/build is underway.
+     */
+    suspend fun checkBuildInProgress(
+        context: Context,
+        targetOverride: String? = null
+    ): BuildInProgress? = withContext(Dispatchers.IO) {
+        val target = targetOverride?.trim()?.takeIf { it.isNotEmpty() } ?: getSavedTarget(context).trim()
+        val slug = if (target.startsWith("https://github.com/", ignoreCase = true)) {
+            extractRepoSlug(target)
+        } else {
+            target
+        }
+        if (slug.isNullOrBlank() || !Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(slug)) {
+            return@withContext null
+        }
+        val activeStatuses = setOf("queued", "in_progress", "waiting", "pending", "requested")
+        val url = "https://api.github.com/repos/$slug/actions/runs?per_page=5"
+        try {
+            val req = Request.Builder()
+                .url(url)
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .header("Accept", "application/vnd.github+json")
+                .header("Cache-Control", "no-cache")
+                .header("User-Agent", "PreetNewsPaperApp")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                val body = resp.body?.string().orEmpty()
+                val runs = JSONObject(body).optJSONArray("workflow_runs") ?: return@withContext null
+                val nowMs = System.currentTimeMillis()
+                val isoFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                for (i in 0 until runs.length()) {
+                    val run = runs.optJSONObject(i) ?: continue
+                    val status = run.optString("status", "").lowercase()
+                    if (status !in activeStatuses) continue
+                    val startedRaw = run.optString("created_at", "")
+                    val startedMs = try { isoFmt.parse(startedRaw)?.time ?: nowMs } catch (_: Exception) { nowMs }
+                    // Ignore abandoned stale runs older than 30 minutes
+                    if (nowMs - startedMs > 30 * 60 * 1000L) continue
+                    val name = run.optString("name", "APK Build").ifBlank { "APK Build" }
+                    val statusGu = when (status) {
+                        "queued", "waiting", "pending", "requested" -> "કતારમાં છે (Waiting)"
+                        "in_progress" -> "બિલ્ડ થઈ રહ્યું છે..."
+                        else -> status
+                    }
+                    return@withContext BuildInProgress(
+                        runName = name,
+                        status = statusGu,
+                        startedAt = startedRaw
+                    )
+                }
+                null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
