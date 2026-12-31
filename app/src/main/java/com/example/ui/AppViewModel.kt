@@ -243,6 +243,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         authPassword = effectivePassword
                         saveLoginMeta(userId, effectivePassword)
                         val canSwitch = account.id == "STAFF03"
+                        val mergedCachedDb = CustomOrderStore.mergeInto(app, cached.db)
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
@@ -250,7 +251,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 loginError = "",
                                 currentUser = account,
                                 syncVersion = cached.version,
-                                db = cached.db,
+                                db = mergedCachedDb,
                                 showLinePicker = canSwitch,
                                 selectedOwnerLine = if (canSwitch) null else account.line,
                                 currentTab = AppTab.DASHBOARD
@@ -279,6 +280,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         authPassword = effectivePassword
                         saveLoginMeta(userId, effectivePassword)
                         val canSwitch = account.id == "STAFF03"
+                        val mergedLoadedDb = CustomOrderStore.mergeInto(app, loadedDb)
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
@@ -286,7 +288,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 loginError = "",
                                 currentUser = account,
                                 syncVersion = version,
-                                db = loadedDb,
+                                db = mergedLoadedDb,
                                 showLinePicker = canSwitch,
                                 selectedOwnerLine = if (canSwitch) null else account.line,
                                 currentTab = AppTab.DASHBOARD
@@ -677,8 +679,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val galis = BusinessLogic.parseGroupList(galisRaw, isSociety = true)
         val db = _uiState.value.db
+        val newKey = BusinessLogic.normalizePlaceKey(lineName, "society", clean)
         val existingPlace = db.buildings.firstOrNull {
-            it.type == "society" && it.lineName == lineName && it.buildingName.equals(clean, ignoreCase = true)
+            BusinessLogic.normalizePlaceKey(it.lineName, it.type, it.buildingName) == newKey
         }
         if (existingPlace != null) {
             showToast("આ સોસાયટી પહેલેથી છે", isError = true)
@@ -728,8 +731,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             showToast("નામ લખો", isError = true)
             return null
         }
+        val newKey = BusinessLogic.normalizePlaceKey(lineName, type, clean)
         val exists = _uiState.value.db.buildings.any {
-            it.buildingName.equals(clean, ignoreCase = true) && it.lineName == lineName && it.type == type
+            BusinessLogic.normalizePlaceKey(it.lineName, it.type, it.buildingName) == newKey
         }
         if (exists) {
             showToast("આ પહેલેથી છે", isError = true)
@@ -881,7 +885,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             showToast("ઓછામાં ઓછું 1 પેપર પસંદ કરો!", isError = true)
             return false
         }
-        if (isStop && !resumeDate.isNullOrBlank() && resumeDate <= entryDate) {
+        if (isStop && entryDate.isBlank() && resumeDate.isNullOrBlank()) {
+            showToast("બંધ અથવા ફરી ચાલુ કરવાની ઓછામાં ઓછી એક તારીખ પસંદ કરો", isError = true)
+            return false
+        }
+        if (!isStop && entryDate.isBlank()) {
+            showToast("શરૂ કરવાની તારીખ પસંદ કરો", isError = true)
+            return false
+        }
+        if (isStop && entryDate.isNotBlank() && !resumeDate.isNullOrBlank() && resumeDate <= entryDate) {
             showToast("ફરી ચાલુ તારીખ બંધ તારીખ પછીની રાખો", isError = true)
             return false
         }
@@ -890,45 +902,72 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val staffId = currentUser.id
         val workerName = AppConstants.STAFF_NAMES_GU[currentUser.id] ?: currentUser.name
         val today = BusinessLogic.todayIso()
-        val statusText = if (isStop) "બંધ" else "ચાલુ"
+        val onlyResume = isStop && entryDate.isBlank() && !resumeDate.isNullOrBlank()
+        val statusText = if (isStop && !onlyResume) "બંધ" else "ચાલુ"
         val zeroCounts = AppConstants.PAPER_CATEGORIES.associateWith { 0 }
         val activeCounts = AppConstants.PAPER_CATEGORIES.associateWith { if (it in orderedPapers) 1 else 0 }
 
         val newRecords = mutableListOf<PaperEntry>()
         cleanHouses.forEachIndexed { i, h ->
             val recId = if (editId != null && i == 0) editId else AppConstants.generateId()
-            val entry = PaperEntry(
-                entryId = recId,
-                entryDate = entryDate,
-                staffId = staffId,
-                workerName = workerName,
-                lineName = lineName,
-                buildingId = buildingId,
-                buildingName = building.buildingName,
-                houseNumber = h,
-                counts = if (isStop) zeroCounts else activeCounts,
-                totalPapers = if (isStop) 0 else orderedPapers.size,
-                status = statusText,
-                stopPapers = if (isStop) orderedPapers else emptyList(),
-                papersList = orderedPapers,
-                custName = custName.trim(),
-                custMobile = custMobile.trim(),
-                createdAt = today
-            )
-            newRecords.add(entry)
-            if (isStop && !resumeDate.isNullOrBlank()) {
+            if (onlyResume) {
                 newRecords.add(
-                    entry.copy(
-                        entryId = AppConstants.generateId(),
-                        entryDate = resumeDate,
+                    PaperEntry(
+                        entryId = recId,
+                        entryDate = resumeDate!!,
+                        staffId = staffId,
+                        workerName = workerName,
+                        lineName = lineName,
+                        buildingId = buildingId,
+                        buildingName = building.buildingName,
+                        houseNumber = h,
                         counts = activeCounts,
                         totalPapers = orderedPapers.size,
                         status = "ચાલુ",
                         stopPapers = emptyList(),
                         papersList = orderedPapers,
+                        custName = custName.trim(),
+                        custMobile = custMobile.trim(),
+                        remark = "TOGGLE",
                         createdAt = today
                     )
                 )
+            } else {
+                val entry = PaperEntry(
+                    entryId = recId,
+                    entryDate = entryDate,
+                    staffId = staffId,
+                    workerName = workerName,
+                    lineName = lineName,
+                    buildingId = buildingId,
+                    buildingName = building.buildingName,
+                    houseNumber = h,
+                    counts = if (isStop) zeroCounts else activeCounts,
+                    totalPapers = if (isStop) 0 else orderedPapers.size,
+                    status = statusText,
+                    stopPapers = if (isStop) orderedPapers else emptyList(),
+                    papersList = orderedPapers,
+                    custName = custName.trim(),
+                    custMobile = custMobile.trim(),
+                    remark = if (isStop) "TOGGLE" else "",
+                    createdAt = today
+                )
+                newRecords.add(entry)
+                if (isStop && !resumeDate.isNullOrBlank()) {
+                    newRecords.add(
+                        entry.copy(
+                            entryId = AppConstants.generateId(),
+                            entryDate = resumeDate,
+                            counts = activeCounts,
+                            totalPapers = orderedPapers.size,
+                            status = "ચાલુ",
+                            stopPapers = emptyList(),
+                            papersList = orderedPapers,
+                            remark = "TOGGLE",
+                            createdAt = today
+                        )
+                    )
+                }
             }
         }
 
@@ -978,7 +1017,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 toPrepend + currentDb.paperEntries
             }
 
-            currentDb.copy(paperEntries = updatedEntries, customers = updatedCustomers)
+            val updatedPlaceOrder = if (currentDb.customPlaceOrder.isNotEmpty() && buildingId !in currentDb.customPlaceOrder) {
+                (currentDb.customPlaceOrder + buildingId).distinct().also {
+                    CustomOrderStore.savePlaceOrder(getApplication(), it)
+                }
+            } else {
+                currentDb.customPlaceOrder
+            }
+
+            currentDb.copy(
+                paperEntries = updatedEntries,
+                customers = updatedCustomers,
+                customPlaceOrder = updatedPlaceOrder
+            )
         }
 
         _uiState.update { it.copy(editingEntry = null) }
@@ -989,13 +1040,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         showToast(toastMsg)
         val waText = BusinessLogic.formatBatchWhatsAppText(
-            staffName = workerName,
-            lineName = lineName,
             buildingName = building.buildingName,
             buildingType = building.type,
             houses = cleanHouses,
             papers = orderedPapers,
-            statusText = statusText,
+            isStop = isStop,
             entryDate = entryDate,
             resumeDate = if (isStop && !resumeDate.isNullOrBlank()) resumeDate else null
         )
@@ -1220,19 +1269,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveCustomPlaceOrder(lineName: String, orderedIdsOnLine: List<String>) {
         if (orderedIdsOnLine.isEmpty()) return
         val app = getApplication<Application>()
-        mutateDb { db ->
+        var savedOrder: List<String> = emptyList()
+        mutateDb(immediate = true) { db ->
             val otherIds = db.customPlaceOrder.filter { it !in orderedIdsOnLine }
             val merged = (orderedIdsOnLine + otherIds).distinct()
+            savedOrder = merged
             CustomOrderStore.savePlaceOrder(app, merged)
             db.copy(customPlaceOrder = merged)
         }
-        showToast("ક્રમ સેવ થઈ ગયો ✓")
+        // Immediately reorder currently displayed Line Photos to match the new place order
+        val indexMap = savedOrder.withIndex().associate { it.value to it.index }
+        _uiState.update { st ->
+            if (st.generatedPhotos.size <= 1) st
+            else {
+                val reordered = st.generatedPhotos.sortedBy { indexMap[it.id] ?: Int.MAX_VALUE }
+                st.copy(generatedPhotos = reordered, generatedPhoto = reordered.firstOrNull()?.bitmap)
+            }
+        }
+        showToast("ક્રમ સેવ થઈ ગયો ✓ (લાઇન ફોટોમાં પણ બદલાઈ ગયું)")
     }
 
     fun saveCustomHouseOrder(buildingId: String, orderedHouses: List<String>) {
         if (buildingId.isBlank() || orderedHouses.isEmpty()) return
         val app = getApplication<Application>()
-        mutateDb { db ->
+        mutateDb(immediate = true) { db ->
             val existing = db.customHouseOrder[buildingId].orEmpty()
             val remaining = existing.filter { it !in orderedHouses }
             val updatedList = (orderedHouses + remaining).distinct()
@@ -1240,7 +1300,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             CustomOrderStore.saveHouseOrder(app, updatedMap)
             db.copy(customHouseOrder = updatedMap)
         }
-        showToast("મકાનનો ક્રમ સેવ થઈ ગયો ✓")
+        // Automatically regenerate the building's displayed Line Photo so house order matches instantly
+        val currentPhotos = _uiState.value.generatedPhotos
+        if (currentPhotos.any { it.id == buildingId }) {
+            val snapshotDb = _uiState.value.db
+            val bLine = snapshotDb.buildings.firstOrNull { it.buildingId == buildingId }?.lineName
+                ?: _uiState.value.activeLine()
+            viewModelScope.launch {
+                val freshPhoto = withContext(Dispatchers.Default) {
+                    LinePhotoGenerator.generatePhotos(app, snapshotDb, bLine, buildingId).firstOrNull()
+                } ?: return@launch
+                _uiState.update { st ->
+                    val updatedList = st.generatedPhotos.map { p -> if (p.id == buildingId) freshPhoto else p }
+                    st.copy(
+                        generatedPhotos = updatedList,
+                        generatedPhoto = if (updatedList.firstOrNull()?.id == buildingId) freshPhoto.bitmap else st.generatedPhoto
+                    )
+                }
+            }
+        }
+        showToast("મકાનનો ક્રમ સેવ થઈ ગયો ✓ (લાઇન ફોટોમાં પણ બદલાઈ ગયું)")
     }
 
     // ==================== PHOTO GENERATOR ====================

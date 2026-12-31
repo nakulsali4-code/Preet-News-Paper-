@@ -66,15 +66,16 @@ fun DirectoryScreen(
     var deleteBuildingTarget by remember { mutableStateOf<Building?>(null) }
     var deleteSocietyTarget by remember { mutableStateOf<Society?>(null) }
 
-    val lineBuildings = remember(db.buildings, db.paperEntries, line) {
+    val lineBuildings = remember(db.buildings, db.paperEntries, db.customPlaceOrder, line) {
         val lineEntries = db.paperEntries.filter { it.lineName == line }
         val orderIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
-        db.buildings
-            .filter { it.lineName == line }
+        BusinessLogic.dedupeBuildings(db.buildings.filter { it.lineName == line })
             .sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
     }
     val lineSocieties = remember(db.societies, line) {
-        db.societies.filter { it.lineName.isBlank() || it.lineName == line }
+        db.societies
+            .filter { it.lineName.isBlank() || it.lineName == line }
+            .distinctBy { it.societyName.trim().lowercase() }
     }
 
     LazyColumn(

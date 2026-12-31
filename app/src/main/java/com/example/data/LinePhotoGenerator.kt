@@ -190,8 +190,11 @@ object LinePhotoGenerator {
             preserveOrderBuildingIds = preserveIds,
             customHouseOrder = db.customHouseOrder
         )
-        val orderedIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
+        val canonicalMap = BusinessLogic.canonicalBuildingIdMap(db.buildings)
+        val dedupedIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
             .filter { bid -> activeAll.any { it.buildingId == bid } }
+            .distinctBy { canonicalMap[it] ?: it }
+        val orderedIds = dedupedIds
 
         if (orderedIds.isEmpty()) {
             return listOf(
@@ -665,6 +668,52 @@ object LinePhotoGenerator {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(shareIntent, title))
+    }
+
+    /**
+     * Opens WhatsApp directly with generated photo(s) attached — ready to send with one tap!
+     */
+    fun shareToWhatsApp(context: Context, photos: List<GeneratedLinePhoto>, title: String = "લાઇન લિસ્ટ ફોટો"): Boolean {
+        if (photos.isEmpty()) return false
+        val dir = File(context.cacheDir, "shared_images").apply { mkdirs() }
+        val uris = ArrayList<Uri>()
+        val stamp = System.currentTimeMillis() % 100000
+        photos.forEachIndexed { idx, p ->
+            val file = File(dir, "preet_wa_${stamp}_${idx + 1}.png")
+            FileOutputStream(file).use { out ->
+                p.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            uris.add(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file))
+        }
+        val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
+        for (pkg in packages) {
+            try {
+                val intent = if (uris.size == 1) {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        setPackage(pkg)
+                        putExtra(Intent.EXTRA_STREAM, uris.first())
+                        putExtra(Intent.EXTRA_TEXT, photos.first().title)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                } else {
+                    Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                        type = "image/png"
+                        setPackage(pkg)
+                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        putExtra(Intent.EXTRA_TEXT, title)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                context.startActivity(intent)
+                return true
+            } catch (_: android.content.ActivityNotFoundException) {
+                // Try next WhatsApp package
+            }
+        }
+        // Fallback to standard chooser if neither WhatsApp package is installed
+        shareMultipleBitmaps(context, photos, title)
+        return false
     }
 
     fun saveBitmapToGallery(context: Context, bitmap: Bitmap, fileName: String): Boolean {

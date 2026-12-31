@@ -117,6 +117,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.ApprovedEmailsDialog
 import com.example.ui.components.ForceUpdateScreen
 import com.example.ui.components.UpdateCheckDialog
+import com.example.ui.components.WhatsAppSendDialog
 import com.example.ui.screens.BillingScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DirectoryScreen
@@ -198,15 +199,11 @@ fun PreetNewsApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    var pendingWhatsAppText by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(viewModel) {
         viewModel.whatsAppEvents.collect { msg ->
-            val dbNow = viewModel.uiState.value.db
-            BusinessLogic.openWhatsAppWithText(
-                context = context,
-                text = msg,
-                lockedGroupLink = dbNow.lockedWhatsAppGroupLink,
-                lockedGroupLabel = dbNow.lockedWhatsAppGroupLabel
-            )
+            pendingWhatsAppText = msg
         }
     }
 
@@ -750,6 +747,29 @@ fun PreetNewsApp(
                     repository = allowedEmailsRepository,
                     onDismiss = { showApprovedEmailsDialog = false },
                     onShowToast = viewModel::showToast
+                )
+            }
+
+            pendingWhatsAppText?.let { msgText ->
+                WhatsAppSendDialog(
+                    title = "WhatsApp પર મોકલો?",
+                    previewText = msgText,
+                    confirmLabel = "WhatsApp પર મોકલો",
+                    isPhoto = false,
+                    lockedGroupLink = state.db.lockedWhatsAppGroupLink,
+                    lockedGroupLabel = state.db.lockedWhatsAppGroupLabel,
+                    onSendDirect = {
+                        pendingWhatsAppText = null
+                        BusinessLogic.openWhatsAppDirectText(context, msgText)
+                    },
+                    onOpenLockedGroup = {
+                        BusinessLogic.openLockedWhatsAppGroup(
+                            context = context,
+                            lockedGroupLink = state.db.lockedWhatsAppGroupLink,
+                            lockedGroupLabel = state.db.lockedWhatsAppGroupLabel
+                        )
+                    },
+                    onDismiss = { pendingWhatsAppText = null }
                 )
             }
         }

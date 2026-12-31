@@ -83,4 +83,48 @@ fun staffBgColor(staffIdOrName: String): Color {
     }
 }
 
+// Line-specific colors matching each line name (Golden, Silver, Society)
+val LineGoldenBadge = Color(0xFFB45309)
+val LineGoldenBg = Color(0xFFFEF3C7)
+val LineGoldenText = Color(0xFF78350F)
+
+val LineSilverBadge = Color(0xFF475569)
+val LineSilverBg = Color(0xFFE2E8F0)
+val LineSilverText = Color(0xFF1E293B)
+
+val LineSocietyBadge = Color(0xFF0F766E)
+val LineSocietyBg = Color(0xFFCCFBF1)
+val LineSocietyText = Color(0xFF115E59)
+
+fun lineBadgeColor(lineName: String): Color {
+    val key = lineName.trim().uppercase()
+    return when {
+        key.contains("GOLDEN") || key.contains("ગોલ્ડન") -> LineGoldenBadge
+        key.contains("SILVER") || key.contains("સિલ્વર") -> LineSilverBadge
+        key.contains("SOCIETY") || key.contains("સોસાયટી") -> LineSocietyBadge
+        else -> RoyalNavy
+    }
+}
+
+fun lineBgColor(lineName: String): Color {
+    val key = lineName.trim().uppercase()
+    return when {
+        key.contains("GOLDEN") || key.contains("ગોલ્ડન") -> LineGoldenBg
+        key.contains("SILVER") || key.contains("સિલ્વર") -> LineSilverBg
+        key.contains("SOCIETY") || key.contains("સોસાયટી") -> LineSocietyBg
+        else -> Color.White
+    }
+}
+
+fun lineTextColor(lineName: String): Color {
+    val key = lineName.trim().uppercase()
+    return when {
+        key.contains("GOLDEN") || key.contains("ગોલ્ડન") -> LineGoldenText
+        key.contains("SILVER") || key.contains("સિલ્વર") -> LineSilverText
+        key.contains("SOCIETY") || key.contains("સોસાયટી") -> LineSocietyText
+        else -> SlateText
+    }
+}
+
+
 

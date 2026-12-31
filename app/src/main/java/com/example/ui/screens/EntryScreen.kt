@@ -179,13 +179,15 @@ fun EntryScreen(
     }
 
     val linePlacesAll = remember(db.buildings, db.paperEntries, db.customPlaceOrder, activeLine, mode) {
-        val all = db.buildings.filter { it.lineName == activeLine }
+        val lineEntries = db.paperEntries.filter { it.lineName == activeLine }
+        val orderIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
+        val canonicalMap = BusinessLogic.canonicalBuildingIdMap(db.buildings)
+        val activeCanonicalIds = lineEntries.map { canonicalMap[it.buildingId] ?: it.buildingId }.toSet()
+        val deduped = BusinessLogic.dedupeBuildings(db.buildings.filter { it.lineName == activeLine })
+            .sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
         if (mode == EntryMode.TOGGLE) {
-            val lineEntries = db.paperEntries.filter { it.lineName == activeLine }
-            val orderIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
-            all.filter { b -> lineEntries.any { it.buildingId == b.buildingId } }
-                .sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
-        } else all
+            deduped.filter { b -> b.buildingId in activeCanonicalIds }
+        } else deduped
     }
 
     val linePlaces = remember(linePlacesAll, mode, entryPlaceType) {
@@ -583,13 +585,37 @@ fun EntryScreen(
                             }
                         }
 
-                        // 3. Date Picker
-                        DatePickerField(
-                            label = "",
-                            dateIso = entryDate,
-                            onDateSelected = { entryDate = it },
-                            testTag = "entry_date_field"
-                        )
+                        // 3. Date Picker with explicit purpose label
+                        val mainDateLabel = when {
+                            mode == EntryMode.NEW -> "શરૂ કરવાની તારીખ (નવી એન્ટ્રી)"
+                            toggleAction == "બંધ" -> "બંધ કરવાની તારીખ (એક જ તારીખ પૂરતી છે)"
+                            else -> "ફરી ચાલુ કરવાની તારીખ"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            DatePickerField(
+                                label = mainDateLabel,
+                                dateIso = entryDate,
+                                onDateSelected = { entryDate = it },
+                                modifier = Modifier.weight(1f),
+                                testTag = "entry_date_field"
+                            )
+                            if (mode == EntryMode.TOGGLE && toggleAction == "બંધ" && entryDate.isNotBlank() && resumeDate.isNotBlank()) {
+                                IconButton(
+                                    onClick = { entryDate = "" },
+                                    modifier = Modifier.testTag("entry_clear_stop_date")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "બંધ તારીખ સાફ કરો",
+                                        tint = SlateMuted
+                                    )
+                                }
+                            }
+                        }
                         if (entryDate > BusinessLogic.todayIso()) {
                             Text(
                                 text = "⏰ ભવિષ્યની તારીખ: રિમાઇન્ડર દેખાશે",
@@ -757,8 +783,23 @@ fun EntryScreen(
                                 val bldg = currentBuilding!!
                                 val isSociety = bldg.type == "society"
                                 var wingExpanded by remember { mutableStateOf(false) }
-                                val wings = remember(bldg.wings) {
-                                    bldg.wings.sortedWith(BusinessLogic::compareGroupCodes)
+                                val wings = remember(bldg.buildingId, bldg.wings, db.paperEntries, mode, toggleAction) {
+                                    if (mode == EntryMode.TOGGLE) {
+                                        val states = BusinessLogic.computeHouseStates(
+                                            entries = db.paperEntries.filter { it.buildingId == bldg.buildingId },
+                                            preserveOrder = bldg.type != "building"
+                                        )
+                                        states.filter { st ->
+                                            val elig = if (toggleAction == "બંધ") st.active else st.stopped
+                                            elig.isNotEmpty()
+                                        }
+                                            .map { BusinessLogic.wingOfHouse(it.houseNumber) }
+                                            .filter { it.isNotBlank() }
+                                            .distinct()
+                                            .sortedWith(BusinessLogic::compareGroupCodes)
+                                    } else {
+                                        bldg.wings.distinct().sortedWith(BusinessLogic::compareGroupCodes)
+                                    }
                                 }
                                 ExposedDropdownMenuBox(
                                     expanded = wingExpanded,
@@ -1078,11 +1119,31 @@ fun EntryScreen(
                                 )
                             }
                             if (toggleAction == "બંધ") {
-                                DatePickerField(
-                                    label = "ફરી ચાલુ થવાની તારીખ (હોય તો)",
-                                    dateIso = resumeDate,
-                                    onDateSelected = { resumeDate = it }
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    DatePickerField(
+                                        label = "ફરી ચાલુ કરવાની તારીખ (મરજિયાત — જરૂરી નથી)",
+                                        dateIso = resumeDate,
+                                        onDateSelected = { resumeDate = it },
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "entry_resume_date_field"
+                                    )
+                                    if (resumeDate.isNotBlank()) {
+                                        IconButton(
+                                            onClick = { resumeDate = "" },
+                                            modifier = Modifier.testTag("entry_clear_resume_date")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "ફરી ચાલુ તારીખ સાફ કરો",
+                                                tint = SlateMuted
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         } else if (entryPlaceType != "shop") {
                             Row(
@@ -1245,6 +1306,7 @@ fun EntryScreen(
                     state = state,
                     onGenerate = onGeneratePhoto,
                     onClear = onClearPhoto,
+                    onReorderPlaces = onReorderPlaces,
                     onShowToast = onShowToast
                 )
             }

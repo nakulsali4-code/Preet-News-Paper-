@@ -69,6 +69,9 @@ import com.example.ui.theme.RoyalNavyLight
 import com.example.ui.theme.SlateBorder
 import com.example.ui.theme.SlateMuted
 import com.example.ui.theme.SlateText
+import com.example.ui.theme.lineBadgeColor
+import com.example.ui.theme.lineBgColor
+import com.example.ui.theme.lineTextColor
 import com.example.ui.theme.paperCategoryColor
 import com.example.ui.theme.staffBgColor
 
@@ -221,26 +224,42 @@ fun DashboardScreen(
                                     }
                                 }
 
-                                // Line rows
+                                // Line rows colored according to line name (ગોલ્ડન / સિલ્વર / સોસાયટી)
                                 AppConstants.LINES.forEachIndexed { idx, line ->
                                     val counts = lineTotals[line] ?: List(6) { 0 }
                                     val sum = counts.sum()
-                                    if (idx > 0) HorizontalDivider(color = SlateBorder.copy(alpha = 0.5f))
+                                    val rowBg = lineBgColor(line).copy(alpha = 0.55f)
+                                    val badgeCol = lineBadgeColor(line)
+                                    val labelCol = lineTextColor(line)
+                                    if (idx > 0) HorizontalDivider(color = SlateBorder.copy(alpha = 0.6f))
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(if (idx % 2 == 1) Color(0xFFF8FAFC) else Color.White),
+                                            .background(rowBg),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = AppConstants.LINE_SHORT_GU[line] ?: line,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SlateText,
+                                        Box(
                                             modifier = Modifier
                                                 .width(68.dp)
-                                                .padding(horizontal = 6.dp, vertical = 8.dp)
-                                        )
+                                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            Surface(
+                                                color = badgeCol,
+                                                shape = RoundedCornerShape(7.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = AppConstants.LINE_SHORT_GU[line] ?: line,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color.White,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
                                         AppConstants.PAPER_CATEGORIES.forEachIndexed { ci, cat ->
                                             val c = paperCategoryColor(cat)
                                             Box(

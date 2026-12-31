@@ -172,7 +172,7 @@ fun NotesScreen(
                     Text("⏰ રિમાઇન્ડર ઉમેરો", style = MaterialTheme.typography.titleMedium, color = RoyalNavy)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DatePickerField(
-                            label = "તારીખ",
+                            label = "રિમાઇન્ડરની તારીખ",
                             dateIso = remDate,
                             onDateSelected = { remDate = it },
                             modifier = Modifier.weight(1.2f)

@@ -248,6 +248,45 @@ object BusinessLogic {
     fun preserveOrderBuildingIds(db: AppDatabase): Set<String> =
         db.buildings.filter { it.type != "building" }.map { it.buildingId }.toSet()
 
+    fun normalizePlaceKey(lineName: String, type: String, name: String): String {
+        val cleanName = name.trim().replace(Regex("\\s+"), " ").lowercase(Locale.US)
+        val cleanLine = lineName.trim().lowercase(Locale.US)
+        val cleanType = type.trim().lowercase(Locale.US).ifEmpty { "building" }
+        return "$cleanLine|$cleanType|$cleanName"
+    }
+
+    /**
+     * Deduplicates buildings/societies/shops with the same (lineName, type, normalized name)
+     * so no place ever appears twice in dropdowns, History, Directory, or Line Photo.
+     */
+    fun dedupeBuildings(buildings: List<Building>): List<Building> {
+        val seen = LinkedHashMap<String, Building>()
+        for (b in buildings) {
+            val key = normalizePlaceKey(b.lineName, b.type, b.buildingName)
+            val existing = seen[key]
+            if (existing == null) {
+                seen[key] = b
+            } else if (existing.wings.isEmpty() && b.wings.isNotEmpty()) {
+                seen[key] = existing.copy(wings = b.wings)
+            }
+        }
+        return seen.values.toList()
+    }
+
+    /**
+     * Maps every buildingId (including duplicate IDs for the same place name) to its canonical buildingId.
+     */
+    fun canonicalBuildingIdMap(buildings: List<Building>): Map<String, String> {
+        val firstIdByKey = LinkedHashMap<String, String>()
+        val result = LinkedHashMap<String, String>()
+        for (b in buildings) {
+            val key = normalizePlaceKey(b.lineName, b.type, b.buildingName)
+            val canonical = firstIdByKey.getOrPut(key) { b.buildingId }
+            result[b.buildingId] = canonical
+        }
+        return result
+    }
+
     /**
      * Returns place IDs ordered by exact first entry order (oldest-to-newest replay),
      * followed by any places that have no entries yet in their insertion order.
@@ -578,34 +617,46 @@ object BusinessLogic {
         }
     }
 
-    fun formatEntryWhatsAppText(e: PaperEntry): String {
-        val papers = e.activeOrStoppedPapers().joinToString(", ")
-        return "📰 ${e.lineName} · ${e.workerName}\n${e.buildingName} ${e.houseNumber} · $papers ${e.status} · ${e.entryDate}"
-    }
-
-    fun formatBatchWhatsAppText(
-        staffName: String,
-        lineName: String,
-        buildingName: String,
-        buildingType: String,
-        houses: List<String>,
-        papers: List<String>,
-        statusText: String,
-        entryDate: String,
-        resumeDate: String?
-    ): String {
+    fun formatEntryWhatsAppText(e: PaperEntry, buildingType: String = "building"): String {
         val isSociety = buildingType == "society"
-        val placeEmoji = when (buildingType) {
-            "society" -> "🏘️"
-            "shop" -> "🏪"
-            else -> "🏢"
-        }
         val placeLabel = when (buildingType) {
             "society" -> "સોસાયટી"
             "shop" -> "દુકાન"
             else -> "બિલ્ડિંગ"
         }
-        val lineGu = AppConstants.LINE_FULL_GU[lineName] ?: lineName
+        val papers = e.activeOrStoppedPapers().joinToString(", ")
+        val grp = wingOfHouse(e.houseNumber)
+        val displayHouse = if (isSociety && grp.isNotEmpty()) {
+            "${formatGroupLabel(grp, true)} - ${stripGroupPrefix(e.houseNumber, grp)}"
+        } else e.houseNumber
+        val dateLabel = if (e.isStopped) "બંધ કરવાની તારીખ" else "શરૂ કરવાની તારીખ"
+        return buildString {
+            appendLine("$placeLabel: ${e.buildingName}")
+            if (buildingType != "shop" && displayHouse.isNotBlank()) {
+                appendLine("મકાન નં.: $displayHouse")
+            }
+            if (papers.isNotBlank()) {
+                appendLine("પેપર: $papers")
+            }
+            append("$dateLabel: ${e.entryDate}")
+        }
+    }
+
+    fun formatBatchWhatsAppText(
+        buildingName: String,
+        buildingType: String,
+        houses: List<String>,
+        papers: List<String>,
+        isStop: Boolean,
+        entryDate: String,
+        resumeDate: String?
+    ): String {
+        val isSociety = buildingType == "society"
+        val placeLabel = when (buildingType) {
+            "society" -> "સોસાયટી"
+            "shop" -> "દુકાન"
+            else -> "બિલ્ડિંગ"
+        }
         val formattedHouses = houses.joinToString(", ") { h ->
             val grp = wingOfHouse(h)
             if (isSociety && grp.isNotEmpty()) {
@@ -614,31 +665,57 @@ object BusinessLogic {
         }
         val paperStr = papers.joinToString(", ")
         return buildString {
-            appendLine("📰 PREET NEWS PAPER")
-            appendLine("👤 $staffName")
-            appendLine("📍 $lineGu")
-            appendLine("$placeEmoji $placeLabel: $buildingName")
-            if (buildingType != "shop") {
-                appendLine("🏠 મકાન: $formattedHouses")
+            appendLine("$placeLabel: $buildingName")
+            if (buildingType != "shop" && formattedHouses.isNotBlank()) {
+                appendLine("મકાન નં.: $formattedHouses")
             }
-            appendLine("🗞️ પેપર: $paperStr · $statusText")
-            append("📅 તારીખ: $entryDate")
-            if (!resumeDate.isNullOrBlank()) {
-                append("\n⏰ ફરી ચાલુ: $resumeDate")
+            appendLine("પેપર: $paperStr")
+            if (isStop) {
+                if (entryDate.isNotBlank()) {
+                    append("બંધ કરવાની તારીખ: $entryDate")
+                    if (!resumeDate.isNullOrBlank()) {
+                        append("\nશરૂ કરવાની તારીખ: $resumeDate")
+                    }
+                } else if (!resumeDate.isNullOrBlank()) {
+                    append("શરૂ કરવાની તારીખ: $resumeDate")
+                }
+            } else {
+                append("શરૂ કરવાની તારીખ: $entryDate")
             }
         }
     }
 
-    fun openWhatsAppWithText(
+    /**
+     * Opens WhatsApp directly with the message pre-filled (NO manual clipboard copy required!).
+     */
+    fun openWhatsAppDirectText(context: Context, text: String) {
+        val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
+        for (pkg in packages) {
+            try {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    setPackage(pkg)
+                    putExtra(Intent.EXTRA_TEXT, text)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Try next WhatsApp package
+            }
+        }
+        Toast.makeText(context, "WhatsApp આ ફોનમાં મળ્યું નથી", Toast.LENGTH_LONG).show()
+    }
+
+    /**
+     * Opens the single locked WhatsApp group invite link directly.
+     */
+    fun openLockedWhatsAppGroup(
         context: Context,
-        text: String,
         lockedGroupLink: String = "",
         lockedGroupLabel: String = ""
     ) {
         val localTarget = WhatsAppTargetStore.load(context)
-        val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
-
-        // Prefer synced single-group lock if provided, otherwise fall back to device-saved group link.
         val effectiveGroupLink = when {
             WhatsAppTargetStore.isValidGroupLink(lockedGroupLink) -> lockedGroupLink.trim()
             WhatsAppTargetStore.isValidGroupLink(localTarget.groupLink) -> localTarget.groupLink.trim()
@@ -649,31 +726,16 @@ object BusinessLogic {
             localTarget.label.isNotBlank() -> localTarget.label.trim()
             else -> "WhatsApp ગ્રુપ"
         }
-
-        // Copy message strictly for the single locked group — NEVER opens any other number, chat, or share chooser!
-        try {
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cm?.setPrimaryClip(ClipData.newPlainText("Preet News Message", text))
-        } catch (_: Exception) {
-            // Ignore clipboard failure
-        }
-
         if (effectiveGroupLink.isEmpty()) {
             Toast.makeText(
                 context,
-                "પહેલા Settings → WhatsApp માં તમારું એક જ ગ્રુપ લિંક સેટ કરો (મેસેજ કોપી થયો છે)",
+                "પહેલા Settings → WhatsApp માં તમારું ગ્રુપ લિંક સેટ કરો",
                 Toast.LENGTH_LONG
             ).show()
             return
         }
-
-        Toast.makeText(
-            context,
-            "મેસેજ કોપી થયો ✓ — ફક્ત '$effectiveGroupLabel' ગ્રુપમાં પેસ્ટ કરીને મોકલો",
-            Toast.LENGTH_LONG
-        ).show()
-
         val uri = Uri.parse(effectiveGroupLink)
+        val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
         for (pkg in packages) {
             try {
                 val intent = Intent(Intent.ACTION_VIEW, uri).apply {
@@ -689,12 +751,18 @@ object BusinessLogic {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Exception) {
-            Toast.makeText(
-                context,
-                "WhatsApp ગ્રુપ ખુલી શક્યું નથી (મેસેજ કોપી થયેલો છે)",
-                Toast.LENGTH_LONG
-            ).show()
+            Toast.makeText(context, "'$effectiveGroupLabel' ગ્રુપ ખુલી શક્યું નથી", Toast.LENGTH_LONG).show()
         }
+    }
+
+    fun openWhatsAppWithText(
+        context: Context,
+        text: String,
+        lockedGroupLink: String = "",
+        lockedGroupLabel: String = ""
+    ) {
+        // Direct WhatsApp send with pre-filled text (no clipboard copy).
+        openWhatsAppDirectText(context, text)
     }
 
     fun formatRupees(amount: Double): String {

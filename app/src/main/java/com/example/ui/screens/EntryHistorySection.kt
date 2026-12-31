@@ -64,6 +64,7 @@ import com.example.ui.components.HoldProgressBanner
 import com.example.ui.components.PaperBadge
 import com.example.ui.components.StatusPill
 import com.example.ui.components.UnlockedReorderBar
+import com.example.ui.components.WhatsAppSendDialog
 import com.example.ui.components.WhatsAppTargetDialog
 import com.example.ui.components.holdToDragReorder
 import com.example.ui.components.rememberHoldDragReorderState
@@ -99,6 +100,8 @@ private val historyWingAccentPalette = listOf(
     Color(0xFF3F6212),
 )
 
+private enum class HistoryFilter { ALL, NEW, TOGGLE }
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EntryHistorySection(
@@ -116,6 +119,7 @@ fun EntryHistorySection(
     val line = state.activeLine()
 
     var searchQuery by remember { mutableStateOf("") }
+    var historyFilter by remember { mutableStateOf(HistoryFilter.ALL) }
     val expandedBuildings = remember { mutableStateMapOf<String, Boolean>() }
     val expandedWings = remember { mutableStateMapOf<String, Boolean>() }
 
@@ -123,19 +127,28 @@ fun EntryHistorySection(
     var deleteHouseCandidate by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deleteEntryCandidate by remember { mutableStateOf<PaperEntry?>(null) }
     var showWhatsAppTargetDialog by remember { mutableStateOf(false) }
+    var pendingWhatsAppText by remember { mutableStateOf<String?>(null) }
     var whatsAppTarget by remember { mutableStateOf(WhatsAppTargetStore.load(context)) }
 
     val placeDragState = rememberHoldDragReorderState()
 
-    // Only show buildings / societies / shops that actually have entries on this line, respecting customPlaceOrder
-    val buildingsWithEntries = remember(db.buildings, db.paperEntries, db.customPlaceOrder, line, searchQuery) {
+    val canonicalIdMap = remember(db.buildings) { BusinessLogic.canonicalBuildingIdMap(db.buildings) }
+
+    fun matchesFilter(e: PaperEntry): Boolean = when (historyFilter) {
+        HistoryFilter.ALL -> true
+        HistoryFilter.NEW -> !e.isStopped && e.remark != "TOGGLE"
+        HistoryFilter.TOGGLE -> e.isStopped || e.remark == "TOGGLE"
+    }
+
+    // Deduplicated buildings / societies / shops on this line respecting customPlaceOrder and active filter
+    val buildingsWithEntries = remember(db.buildings, db.paperEntries, db.customPlaceOrder, line, searchQuery, historyFilter, canonicalIdMap) {
         val q = searchQuery.trim().lowercase()
         val lineEntries = db.paperEntries.filter { it.lineName == line }
         val orderIds = BusinessLogic.orderedPlaceIdsForLine(db, lineEntries)
-        db.buildings
+        val entriesByCanonical = lineEntries.groupBy { canonicalIdMap[it.buildingId] ?: it.buildingId }
+        BusinessLogic.dedupeBuildings(db.buildings.filter { it.lineName == line })
             .filter { b ->
-                if (b.lineName != line) return@filter false
-                val bEntries = lineEntries.filter { it.buildingId == b.buildingId }
+                val bEntries = entriesByCanonical[b.buildingId].orEmpty().filter(::matchesFilter)
                 if (bEntries.isEmpty()) return@filter false
                 if (q.isEmpty()) true
                 else {
@@ -169,12 +182,7 @@ fun EntryHistorySection(
     }
 
     fun sendWhatsApp(text: String) {
-        BusinessLogic.openWhatsAppWithText(
-            context = context,
-            text = text,
-            lockedGroupLink = db.lockedWhatsAppGroupLink,
-            lockedGroupLabel = db.lockedWhatsAppGroupLabel
-        )
+        pendingWhatsAppText = text
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -212,7 +220,11 @@ fun EntryHistorySection(
                             if (todays.isEmpty()) {
                                 onShowToast("આજની કોઈ એન્ટ્રી નથી", true)
                             } else {
-                                sendWhatsApp(todays.joinToString("\n\n") { BusinessLogic.formatEntryWhatsAppText(it) })
+                                val text = todays.joinToString("\n\n") { entry ->
+                                    val bType = db.buildings.firstOrNull { it.buildingId == entry.buildingId }?.type ?: "building"
+                                    BusinessLogic.formatEntryWhatsAppText(entry, bType)
+                                }
+                                sendWhatsApp(text)
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen),
@@ -243,24 +255,65 @@ fun EntryHistorySection(
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "↕ ક્રમ બદલવા 3 સેકન્ડ દબાવી રાખો",
-                        color = Color(0xFFB45309),
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "WA: ${whatsAppTarget.summaryGu()}",
-                        color = EmeraldDark,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                historyFilter = if (historyFilter == HistoryFilter.NEW) HistoryFilter.ALL else HistoryFilter.NEW
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (historyFilter == HistoryFilter.NEW) RoyalNavy else Color(0xFFF1F5F9),
+                                contentColor = if (historyFilter == HistoryFilter.NEW) Color.White else SlateText
+                            ),
+                            border = if (historyFilter == HistoryFilter.NEW) null else BorderStroke(1.dp, SlateBorder),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("history_filter_new_button")
+                        ) {
+                            Text("📝 નવા પેપરની એન્ટ્રી", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        }
+                        Button(
+                            onClick = {
+                                historyFilter = if (historyFilter == HistoryFilter.TOGGLE) HistoryFilter.ALL else HistoryFilter.TOGGLE
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (historyFilter == HistoryFilter.TOGGLE) CrimsonRed else Color(0xFFF1F5F9),
+                                contentColor = if (historyFilter == HistoryFilter.TOGGLE) Color.White else SlateText
+                            ),
+                            border = if (historyFilter == HistoryFilter.TOGGLE) null else BorderStroke(1.dp, SlateBorder),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("history_filter_toggle_button")
+                        ) {
+                            Text("🔄 ચાલુ / બંધ", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "↕ ક્રમ બદલવા 3 સેકન્ડ દબાવી રાખો",
+                            color = Color(0xFFB45309),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "WA: ${whatsAppTarget.summaryGu()}",
+                            color = EmeraldDark,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
             }
         }
 
@@ -281,15 +334,18 @@ fun EntryHistorySection(
         } else {
             orderedBuildingIds.forEachIndexed { bIdx, bId ->
                 val building = buildingMap[bId] ?: return@forEachIndexed
-                val bEntries = remember(db.paperEntries, building.buildingId) {
-                    db.paperEntries
-                        .filter { it.buildingId == building.buildingId }
+                val rawBEntries = remember(db.paperEntries, building.buildingId, canonicalIdMap) {
+                    db.paperEntries.filter { (canonicalIdMap[it.buildingId] ?: it.buildingId) == building.buildingId }
+                }
+                val bEntries = remember(rawBEntries, historyFilter) {
+                    rawBEntries
+                        .filter(::matchesFilter)
                         .sortedByDescending { it.createdAt.ifBlank { it.entryDate } }
                 }
                 val preserveOrder = building.type != "building"
-                val activeHouses = remember(bEntries, preserveOrder, db.customHouseOrder) {
+                val activeHouses = remember(rawBEntries, preserveOrder, db.customHouseOrder) {
                     BusinessLogic.computeActiveHouseMap(
-                        entries = bEntries,
+                        entries = rawBEntries,
                         preserveOrderBuildingIds = if (preserveOrder) setOf(building.buildingId) else emptySet(),
                         customHouseOrder = db.customHouseOrder
                     )
@@ -442,9 +498,10 @@ fun EntryHistorySection(
                                     )
                                     val isSociety = building.type == "society"
                                     val isShop = building.type == "shop"
+                                    val hasCustomHouseOrder = !db.customHouseOrder[building.buildingId].isNullOrEmpty()
                                     val orderedActive = buildingHouseOrder.mapNotNull { houseByNo[it] }
                                     val grouped = orderedActive.groupBy { BusinessLogic.wingOfHouse(it.houseNumber) }
-                                    val byWing = if (isSociety || isShop) {
+                                    val byWing = if (isSociety || isShop || hasCustomHouseOrder) {
                                         grouped
                                     } else {
                                         grouped.toSortedMap(BusinessLogic::compareGroupCodes)
@@ -580,7 +637,7 @@ fun EntryHistorySection(
                                                                             h.papers.forEach { PaperBadge(it) }
                                                                         }
                                                                     }
-                                                                    IconButton(onClick = { sendWhatsApp(BusinessLogic.formatEntryWhatsAppText(h.lastEntry)) }) {
+                                                                    IconButton(onClick = { sendWhatsApp(BusinessLogic.formatEntryWhatsAppText(h.lastEntry, building.type)) }) {
                                                                         Icon(Icons.Rounded.Send, contentDescription = "WhatsApp", tint = EmeraldDark, modifier = Modifier.size(18.dp))
                                                                     }
                                                                     IconButton(onClick = { onEditEntry(h.lastEntry) }) {
@@ -669,7 +726,7 @@ fun EntryHistorySection(
                                                 IconButton(onClick = { deleteEntryCandidate = e }) {
                                                     Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = CrimsonRed, modifier = Modifier.size(18.dp))
                                                 }
-                                                IconButton(onClick = { sendWhatsApp(BusinessLogic.formatEntryWhatsAppText(e)) }) {
+                                                IconButton(onClick = { sendWhatsApp(BusinessLogic.formatEntryWhatsAppText(e, building.type)) }) {
                                                     Icon(Icons.Rounded.Send, contentDescription = "WhatsApp", tint = EmeraldGreen, modifier = Modifier.size(18.dp))
                                                 }
                                             }
@@ -739,7 +796,10 @@ fun EntryHistorySection(
                                     e.activeOrStoppedPapers().forEach { PaperBadge(it) }
                                 }
                             }
-                            IconButton(onClick = { sendWhatsApp(BusinessLogic.formatEntryWhatsAppText(e)) }) {
+                            IconButton(onClick = {
+                                val bType = db.buildings.firstOrNull { it.buildingId == e.buildingId }?.type ?: "building"
+                                sendWhatsApp(BusinessLogic.formatEntryWhatsAppText(e, bType))
+                            }) {
                                 Icon(Icons.Rounded.Send, contentDescription = "WhatsApp", tint = EmeraldGreen)
                             }
                             IconButton(onClick = {
@@ -757,6 +817,29 @@ fun EntryHistorySection(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    pendingWhatsAppText?.let { msgText ->
+        WhatsAppSendDialog(
+            title = "WhatsApp પર મોકલો?",
+            previewText = msgText,
+            confirmLabel = "WhatsApp પર મોકલો",
+            isPhoto = false,
+            lockedGroupLink = db.lockedWhatsAppGroupLink,
+            lockedGroupLabel = db.lockedWhatsAppGroupLabel,
+            onSendDirect = {
+                pendingWhatsAppText = null
+                BusinessLogic.openWhatsAppDirectText(context, msgText)
+            },
+            onOpenLockedGroup = {
+                BusinessLogic.openLockedWhatsAppGroup(
+                    context = context,
+                    lockedGroupLink = db.lockedWhatsAppGroupLink,
+                    lockedGroupLabel = db.lockedWhatsAppGroupLabel
+                )
+            },
+            onDismiss = { pendingWhatsAppText = null }
+        )
     }
 
     if (showWhatsAppTargetDialog) {

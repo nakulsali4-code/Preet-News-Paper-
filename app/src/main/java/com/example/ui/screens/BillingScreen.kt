@@ -212,7 +212,7 @@ private fun PaymentsBatchSection(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DatePickerField(
-                    label = "તારીખ",
+                    label = "પેમેન્ટની તારીખ",
                     dateIso = payDate,
                     onDateSelected = { payDate = it },
                     modifier = Modifier.weight(1f)

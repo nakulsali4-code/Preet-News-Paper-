@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -28,6 +30,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
@@ -49,8 +52,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BusinessLogic
+import com.example.data.GeneratedLinePhoto
 import com.example.data.LinePhotoGenerator
 import com.example.ui.AppUiState
+import com.example.ui.components.WhatsAppSendDialog
 import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.RoyalNavy
 import com.example.ui.theme.SlateBorder
@@ -62,6 +67,7 @@ fun LinePhotoSection(
     state: AppUiState,
     onGenerate: (lineName: String, targetBuildingId: String?) -> Unit,
     onClear: () -> Unit,
+    onReorderPlaces: (lineName: String, orderedIds: List<String>) -> Unit = { _, _ -> },
     onShowToast: (String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -69,13 +75,23 @@ fun LinePhotoSection(
     val places = remember(state.db.buildings, state.db.paperEntries, state.db.customPlaceOrder, line) {
         val lineEntries = state.db.paperEntries.filter { it.lineName == line }
         val orderIds = BusinessLogic.orderedPlaceIdsForLine(state.db, lineEntries)
-        state.db.buildings
-            .filter { it.lineName == line }
+        BusinessLogic.dedupeBuildings(state.db.buildings.filter { it.lineName == line })
             .sortedBy { orderIds.indexOf(it.buildingId).let { idx -> if (idx == -1) Int.MAX_VALUE else idx } }
     }
 
     var targetBuildingId by remember { mutableStateOf<String?>(null) } // null = full line (separate photos)
     var menuExpanded by remember { mutableStateOf(false) }
+    var pendingSharePhotos by remember { mutableStateOf<Pair<String, List<GeneratedLinePhoto>>?>(null) }
+    var waitingForFreshPhoto by remember { mutableStateOf(false) }
+    val photosNow = state.generatedPhotos
+
+    androidx.compose.runtime.LaunchedEffect(photosNow) {
+        if (waitingForFreshPhoto && photosNow.isNotEmpty()) {
+            waitingForFreshPhoto = false
+            val title = if (photosNow.size == 1) photosNow.first().title else "$line - ${photosNow.size} ફોટા"
+            pendingSharePhotos = title to photosNow
+        }
+    }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -147,7 +163,10 @@ fun LinePhotoSection(
             }
 
             Button(
-                onClick = { onGenerate(line, targetBuildingId) },
+                onClick = {
+                    waitingForFreshPhoto = true
+                    onGenerate(line, targetBuildingId)
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = RoyalNavy),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
@@ -173,7 +192,7 @@ fun LinePhotoSection(
                 ) {
                     Button(
                         onClick = {
-                            LinePhotoGenerator.shareMultipleBitmaps(context, photos, "$line - બધા ફોટા")
+                            pendingSharePhotos = "$line - ${photos.size} ફોટા" to photos
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldDark),
                         shape = RoundedCornerShape(12.dp),
@@ -222,7 +241,8 @@ fun LinePhotoSection(
                         Surface(
                             color = Color(0xFFEFF6FF),
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, RoyalNavy.copy(alpha = 0.3f))
+                            border = BorderStroke(1.dp, RoyalNavy.copy(alpha = 0.3f)),
+                            modifier = Modifier.weight(1f, fill = false)
                         ) {
                             Text(
                                 text = photo.title,
@@ -233,12 +253,44 @@ fun LinePhotoSection(
                             )
                         }
                         if (photos.size > 1) {
-                            Text(
-                                text = "${idx + 1}/${photos.size}",
-                                color = SlateMuted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "${idx + 1}/${photos.size}",
+                                    color = SlateMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                IconButton(
+                                    enabled = idx > 0,
+                                    onClick = {
+                                        val ids = photos.map { it.id }.toMutableList()
+                                        val moved = ids.removeAt(idx)
+                                        ids.add(idx - 1, moved)
+                                        onReorderPlaces(line, ids)
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                                        contentDescription = "ઉપર ખસેડો",
+                                        tint = if (idx > 0) RoyalNavy else SlateMuted.copy(alpha = 0.35f)
+                                    )
+                                }
+                                IconButton(
+                                    enabled = idx < photos.lastIndex,
+                                    onClick = {
+                                        val ids = photos.map { it.id }.toMutableList()
+                                        val moved = ids.removeAt(idx)
+                                        ids.add(idx + 1, moved)
+                                        onReorderPlaces(line, ids)
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "નીચે ખસેડો",
+                                        tint = if (idx < photos.lastIndex) RoyalNavy else SlateMuted.copy(alpha = 0.35f)
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -258,7 +310,7 @@ fun LinePhotoSection(
                     ) {
                         Button(
                             onClick = {
-                                LinePhotoGenerator.shareBitmap(context, photo.bitmap, photo.title)
+                                pendingSharePhotos = photo.title to listOf(photo)
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldDark),
                             shape = RoundedCornerShape(12.dp),
@@ -268,7 +320,7 @@ fun LinePhotoSection(
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = "Share", modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("શેર", fontWeight = FontWeight.Bold)
+                            Text("WhatsApp", fontWeight = FontWeight.Bold)
                         }
                         Button(
                             onClick = {
@@ -291,5 +343,32 @@ fun LinePhotoSection(
                 }
             }
         }
+    }
+
+    pendingSharePhotos?.let { (shareTitle, shareList) ->
+        WhatsAppSendDialog(
+            title = "WhatsApp પર ફોટો મોકલો?",
+            previewText = if (shareList.size == 1) {
+                "📷 ${shareList.first().title}"
+            } else {
+                "📷 $shareTitle\n" + shareList.joinToString("\n") { "• ${it.title}" }
+            },
+            confirmLabel = if (shareList.size == 1) "WhatsApp પર ફોટો મોકલો" else "બધા ફોટા WhatsApp પર મોકલો",
+            isPhoto = true,
+            lockedGroupLink = state.db.lockedWhatsAppGroupLink,
+            lockedGroupLabel = state.db.lockedWhatsAppGroupLabel,
+            onSendDirect = {
+                pendingSharePhotos = null
+                LinePhotoGenerator.shareToWhatsApp(context, shareList, shareTitle)
+            },
+            onOpenLockedGroup = {
+                BusinessLogic.openLockedWhatsAppGroup(
+                    context = context,
+                    lockedGroupLink = state.db.lockedWhatsAppGroupLink,
+                    lockedGroupLabel = state.db.lockedWhatsAppGroupLabel
+                )
+            },
+            onDismiss = { pendingSharePhotos = null }
+        )
     }
 }
