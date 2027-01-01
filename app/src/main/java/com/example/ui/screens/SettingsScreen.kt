@@ -99,6 +99,10 @@ import com.example.data.WhatsAppTargetStore
 import com.example.suvichar.SuvicharScreenOnService
 import com.example.suvichar.SuvicharWidgetProvider
 import com.example.ui.AppStrings
+import com.example.ui.components.SettingsAppBehaviorCard
+import com.example.ui.components.SettingsFontAndLayoutCard
+import com.example.ui.components.SettingsLivePreviewCard
+import com.example.ui.components.SettingsThemeColorsCard
 import com.example.ui.components.WhatsAppTargetDialog
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CrimsonRed
@@ -112,6 +116,16 @@ import com.example.ui.theme.SlateText
 import com.example.ui.theme.staffBgColor
 import kotlinx.coroutines.launch
 import java.io.File
+
+private enum class SettingsHubCategory(val labelGu: String) {
+    ALL("બધું"),
+    THEME("રંગ & થીમ"),
+    LAYOUT("ફોન્ટ & ડિઝાઇન"),
+    WALLPAPER("વોલપેપર"),
+    QUOTE("સુવિચાર"),
+    SECURITY("સુરક્ષા & WA"),
+    APP("એપ & ભાષા")
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -158,6 +172,11 @@ fun SettingsScreen(
     var screenOnSuvichar by remember { mutableStateOf(SuvicharManager.isScreenOnEnabled(context)) }
     var showWhatsAppTargetDialog by remember { mutableStateOf(false) }
     var whatsAppTargetConfig by remember { mutableStateOf(WhatsAppTargetStore.load(context)) }
+    var selectedCategory by remember { mutableStateOf(SettingsHubCategory.ALL) }
+    val showAll = selectedCategory == SettingsHubCategory.ALL
+    val activeQuotePreview = remember(settings.customQuote, settings.language) {
+        settings.customQuote.trim().ifBlank { SuvicharManager.getCurrentQuote(context, settings.language) }
+    }
     val settingsLifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     var autoSelectOn by remember {
         mutableStateOf(com.example.whatsapp.WhatsAppAutoSelectState.isServiceEnabled(context))
@@ -321,8 +340,91 @@ fun SettingsScreen(
             }
         }
 
+        // Live mini-app preview card showing EVERY tweak in real time
+        item {
+            SettingsLivePreviewCard(
+                user = user,
+                settings = settings,
+                sampleQuote = activeQuotePreview
+            )
+        }
+
+        // Hub category quick filter chips
+        item {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_category_chips")
+            ) {
+                val accent = com.example.ui.theme.effectivePrimaryColor(settings)
+                SettingsHubCategory.entries.forEach { cat ->
+                    val sel = selectedCategory == cat
+                    Surface(
+                        color = if (sel) accent else com.example.ui.theme.cardBgColor(settings),
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(
+                            if (sel) 2.dp else 1.dp,
+                            if (sel) AmberGold else SlateBorder
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable { selectedCategory = cat }
+                            .testTag("settings_cat_${cat.name.lowercase()}")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = cat.labelGu,
+                                color = if (sel) Color.White else if (settings.themeMode == com.example.data.AppThemeMode.DARK) Color(0xFFE2E8F0) else SlateText,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Theme & Colors Hub Section
+        if (showAll || selectedCategory == SettingsHubCategory.THEME) {
+            item {
+                SettingsThemeColorsCard(
+                    settings = settings,
+                    onSettingsChanged = onSettingsChanged,
+                    onShowToast = onShowToast
+                )
+            }
+        }
+
+        // Fonts, Cards & Tiny Layout Details
+        if (showAll || selectedCategory == SettingsHubCategory.LAYOUT) {
+            item {
+                SettingsFontAndLayoutCard(
+                    settings = settings,
+                    onSettingsChanged = onSettingsChanged,
+                    onShowToast = onShowToast
+                )
+            }
+        }
+
+        // App Behavior & Daily Details
+        if (showAll || selectedCategory == SettingsHubCategory.APP) {
+            item {
+                SettingsAppBehaviorCard(
+                    settings = settings,
+                    onSettingsChanged = onSettingsChanged,
+                    onShowToast = onShowToast
+                )
+            }
+        }
+
         // 0. Owner-only permission toggle: allow Nakul into all lines
-        if (user.isOwner && onToggleNakulFullAccess != null) {
+        if ((showAll || selectedCategory == SettingsHubCategory.SECURITY) && user.isOwner && onToggleNakulFullAccess != null) {
             item {
                 SettingsCard(
                     icon = Icons.Rounded.AdminPanelSettings,
@@ -378,7 +480,7 @@ fun SettingsScreen(
         }
 
         // 1. Language Card (ગુજરાતી / English / हिन्दी)
-        item {
+        if (showAll || selectedCategory == SettingsHubCategory.APP) item {
             SettingsCard(
                 icon = Icons.Rounded.Language,
                 title = AppStrings.languageHeading(lang),
@@ -420,7 +522,7 @@ fun SettingsScreen(
         }
 
         // 2. Wallpaper Card (Built-in presets + Zero-permission Gallery Photo Picker)
-        item {
+        if (showAll || selectedCategory == SettingsHubCategory.WALLPAPER) item {
             SettingsCard(
                 icon = Icons.Rounded.Wallpaper,
                 title = AppStrings.wallpaperHeading(lang),
@@ -523,11 +625,39 @@ fun SettingsScreen(
                         }
                     )
                 }
+                if (settings.applyWallpaperInApp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "વોલપેપરની ઝાંખી/ઘાટી અસર",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SlateText
+                        )
+                        Text(
+                            text = "${(settings.wallpaperAlpha * 100).toInt()}%",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = com.example.ui.theme.effectivePrimaryColor(settings)
+                        )
+                    }
+                    androidx.compose.material3.Slider(
+                        value = settings.wallpaperAlpha,
+                        onValueChange = { a ->
+                            onSettingsChanged(settings.copy(wallpaperAlpha = a.coerceIn(0.05f, 0.60f)))
+                        },
+                        valueRange = 0.05f..0.60f,
+                        modifier = Modifier.testTag("settings_wallpaper_alpha_slider")
+                    )
+                }
             }
         }
 
         // 3. Positive Quote & Banner Color Theme
-        item {
+        if (showAll || selectedCategory == SettingsHubCategory.QUOTE) item {
             SettingsCard(
                 icon = Icons.Rounded.AutoAwesome,
                 title = AppStrings.quoteHeading(lang),
@@ -705,8 +835,8 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Text / Font Size Card
-        item {
+        // 4. Text / Font Size quick card kept hidden inside Hub (already in Font & Layout card)
+        if (false) item {
             SettingsCard(
                 icon = Icons.Rounded.FormatSize,
                 title = AppStrings.fontSizeHeading(lang),
@@ -741,7 +871,7 @@ fun SettingsScreen(
         }
 
         // 4a. Fingerprint Unlock Card (per-staff device biometric login)
-        if (onSetFingerprintEnabled != null) {
+        if ((showAll || selectedCategory == SettingsHubCategory.SECURITY) && onSetFingerprintEnabled != null) {
             item {
                 SettingsCard(
                     icon = Icons.Rounded.Fingerprint,
@@ -817,7 +947,7 @@ fun SettingsScreen(
         }
 
         // 4b. Change My Password Card (Personal per-staff account)
-        if (onChangePassword != null) {
+        if ((showAll || selectedCategory == SettingsHubCategory.SECURITY) && onChangePassword != null) {
             item {
                 SettingsCard(
                     icon = Icons.Rounded.Lock,
@@ -949,7 +1079,7 @@ fun SettingsScreen(
         }
 
         // 5. App Actions (Update, Sync, Reset Personal Settings, Logout)
-        item {
+        if (showAll || selectedCategory == SettingsHubCategory.APP) item {
             SettingsCard(
                 icon = Icons.Rounded.Sync,
                 title = AppStrings.appActionsHeading(lang),
@@ -1035,7 +1165,7 @@ fun SettingsScreen(
         }
 
         // 5b. Locked Single WhatsApp Group Card (Editable ONLY by Nakul)
-        item {
+        if (showAll || selectedCategory == SettingsHubCategory.SECURITY) item {
             val activeGroupStatus = if (lockedWhatsAppGroupLink.isNotBlank()) {
                 "🔒 ${lockedWhatsAppGroupLabel.ifBlank { "WhatsApp ગ્રુપ" }}"
             } else {
@@ -1146,10 +1276,15 @@ private fun SettingsCard(
     accent: Color,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
+    val activeSettings = com.example.ui.LocalAppSettings.current
+    val isDark = activeSettings.themeMode == com.example.data.AppThemeMode.DARK
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.2.dp, SlateBorder)
+        shape = RoundedCornerShape(activeSettings.cardCornerStyle.radiusDp.dp),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = activeSettings.cardElevationLevel.elevationDp.dp
+        ),
+        colors = CardDefaults.cardColors(containerColor = com.example.ui.theme.cardBgColor(activeSettings)),
+        border = BorderStroke(1.2.dp, if (isDark) Color(0xFF334155) else SlateBorder)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -1160,7 +1295,7 @@ private fun SettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    color = accent.copy(alpha = 0.14f),
+                    color = accent.copy(alpha = 0.16f),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.size(30.dp)
                 ) {
@@ -1170,7 +1305,7 @@ private fun SettingsCard(
                 }
                 Text(
                     text = title,
-                    color = accent,
+                    color = if (isDark) Color.White else accent,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 14.sp
                 )
@@ -1273,5 +1408,11 @@ fun bannerBrush(theme: BannerTheme): Brush = when (theme) {
     )
     BannerTheme.SUNSET -> Brush.horizontalGradient(
         listOf(Color(0xFFC2410C), Color(0xFFF97316), Color(0xFFEAB308))
+    )
+    BannerTheme.BERRY -> Brush.horizontalGradient(
+        listOf(Color(0xFF9D174D), Color(0xFFDB2777), Color(0xFFF472B6))
+    )
+    BannerTheme.TEAL -> Brush.horizontalGradient(
+        listOf(Color(0xFF115E59), Color(0xFF0F766E), Color(0xFF14B8A6))
     )
 }
