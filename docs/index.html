@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="gu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F4C81" />
+  <title>PREET NEWS PAPER</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Gujarati:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Login View -->
+    <section id="login-view" class="login-view">
+      <div class="login-card">
+        <div class="brand-badge">📰</div>
+        <h1>PREET NEWS PAPER</h1>
+        <p class="subtitle">પ્રીત ન્યૂઝ પેપરમાં આપનું સ્વાગત છે</p>
+
+        <div class="staff-pills" id="staff-pills">
+          <button type="button" class="staff-pill active" data-staff="STAFF01">
+            <span class="dot sandip"></span>સંદીપ
+          </button>
+          <button type="button" class="staff-pill" data-staff="STAFF02">
+            <span class="dot pankaj"></span>પંકજ
+          </button>
+          <button type="button" class="staff-pill" data-staff="STAFF03">
+            <span class="dot nakul"></span>નકુલ
+          </button>
+        </div>
+
+        <form id="login-form" autocomplete="off">
+          <label class="field-label" for="login-password">પાસવર્ડ</label>
+          <div class="password-wrap">
+            <input id="login-password" type="password" inputmode="text" placeholder="તમારો પાસવર્ડ લખો" required />
+            <button type="button" id="toggle-pw" class="icon-btn" aria-label="Show password">👁️</button>
+          </div>
+          <p id="login-error" class="error-text hidden"></p>
+          <button type="submit" id="login-btn" class="btn-primary full">
+            <span id="login-btn-text">લોગિન કરો</span>
+          </button>
+        </form>
+
+        <div class="login-links">
+          <a class="apk-link" href="https://github.com/nakulsali4-code/Preet-News-Paper-/releases/latest" target="_blank" rel="noopener noreferrer">
+            📲 Android APK ડાઉનલોડ કરો
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main App View -->
+    <section id="main-view" class="main-view hidden">
+      <header id="app-header" class="app-header header-rainbow">
+        <div class="header-left">
+          <div class="logo-chip">📰</div>
+          <div>
+            <div class="header-title">PREET NEWS PAPER</div>
+            <div class="header-badges">
+              <span id="header-user-badge" class="badge white">સંદીપ</span>
+              <span id="header-line-badge" class="badge gold">ગોલ્ડન</span>
+              <span id="sync-indicator" class="sync-dot" title="Synced"></span>
+            </div>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="btn-line-switch" class="chip-btn hidden" title="લાઇન બદલો">લાઇન</button>
+          <button type="button" id="btn-refresh" class="icon-btn light" title="રિફ્રેશ">🔄</button>
+          <button type="button" id="btn-settings-open" class="icon-btn light" title="સેટિંગ">⚙️</button>
+        </div>
+      </header>
+
+      <div id="quote-banner" class="quote-banner" role="button" tabindex="0">
+        <span>✨</span>
+        <span id="quote-text">સફળતા દરરોજના નાના પ્રયત્નોથી મળે છે.</span>
+        <span>✨</span>
+      </div>
+
+      <main class="content-area">
+        <!-- Dashboard Tab -->
+        <div id="tab-dashboard" class="tab-panel active">
+          <div class="card">
+            <div class="card-head">
+              <h2>📊 લાઇન મુજબ કુલ પેપર</h2>
+              <span id="last-sync-text" class="muted small"></span>
+            </div>
+            <div class="table-scroll">
+              <table class="totals-table">
+                <thead>
+                  <tr>
+                    <th>લાઇન</th>
+                    <th class="cat-gj">GJ</th>
+                    <th class="cat-db">DB</th>
+                    <th class="cat-s">S</th>
+                    <th class="cat-times">TIMES</th>
+                    <th class="cat-et">ET</th>
+                    <th class="cat-mitr">MITR</th>
+                    <th>કુલ</th>
+                  </tr>
+                </thead>
+                <tbody id="totals-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>🕒 આજની એન્ટ્રીઓ</h2>
+              <span id="today-count-badge" class="badge gold">0</span>
+            </div>
+            <div id="today-entries-list" class="stack-list"></div>
+          </div>
+        </div>
+
+        <!-- Entry Tab -->
+        <div id="tab-entry" class="tab-panel">
+          <div class="mode-switch">
+            <button type="button" class="mode-btn active" data-mode="NEW">➕ નવી એન્ટ્રી</button>
+            <button type="button" class="mode-btn" data-mode="TOGGLE">🔄 ચાલુ / બંધ</button>
+          </div>
+
+          <form id="entry-form" class="card stack-form">
+            <div id="toggle-action-row" class="toggle-action-row hidden">
+              <button type="button" class="pill-btn active danger" data-action="બંધ">⛔ પેપર બંધ</button>
+              <button type="button" class="pill-btn success" data-action="ચાલુ">✅ પેપર ચાલુ</button>
+            </div>
+
+            <div class="form-row">
+              <div class="field-group">
+                <label id="entry-date-label" class="field-label" for="entry-date">શરૂ કરવાની તારીખ (નવી એન્ટ્રી)</label>
+                <input id="entry-date" type="date" />
+              </div>
+              <div id="resume-date-group" class="field-group hidden">
+                <label class="field-label" for="resume-date">ફરી ચાલુ કરવાની તારીખ (મરજિયાત)</label>
+                <input id="resume-date" type="date" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="field-group">
+                <label class="field-label" for="entry-type">પ્રકાર</label>
+                <select id="entry-type">
+                  <option value="building">🏢 બિલ્ડિંગ</option>
+                  <option value="society">🏘️ સોસાયટી</option>
+                  <option value="shop">🏪 દુકાન</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="entry-building">બિલ્ડિંગ / સોસાયટી *</label>
+                <select id="entry-building" required></select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div id="wing-group" class="field-group">
+                <label id="wing-label" class="field-label" for="entry-wing">વિંગ</label>
+                <select id="entry-wing"></select>
+              </div>
+              <div id="house-group" class="field-group">
+                <label class="field-label" for="entry-house">મકાન નં. *</label>
+                <input id="entry-house" type="text" placeholder="101, 102" />
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label">પેપર કેટેગરી પસંદ કરો *</label>
+              <div id="paper-checkboxes" class="paper-grid"></div>
+            </div>
+
+            <div class="form-row">
+              <div class="field-group">
+                <label class="field-label" for="entry-cust-name">ગ્રાહકનું નામ (મરજિયાત)</label>
+                <input id="entry-cust-name" type="text" placeholder="નામ" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="entry-cust-mobile">મોબાઇલ નં. (મરજિયાત)</label>
+                <input id="entry-cust-mobile" type="tel" inputmode="numeric" placeholder="98765..." />
+              </div>
+            </div>
+
+            <button type="submit" id="save-entry-btn" class="btn-success full">💾 એન્ટ્રી સેવ કરો</button>
+          </form>
+        </div>
+
+        <!-- History Tab -->
+        <div id="tab-history" class="tab-panel">
+          <div class="card stack-form">
+            <input id="history-search" type="search" placeholder="🔍 બિલ્ડિંગ, સોસાયટી કે મકાન શોધો..." />
+            <div class="filter-btn-row">
+              <button type="button" class="filter-btn" data-filter="NEW">📝 નવા પેપરની એન્ટ્રી</button>
+              <button type="button" class="filter-btn" data-filter="TOGGLE">🔄 ચાલુ / બંધ</button>
+            </div>
+          </div>
+          <div id="history-list" class="stack-list"></div>
+        </div>
+
+        <!-- Directory Tab -->
+        <div id="tab-directory" class="tab-panel">
+          <form id="add-place-form" class="card stack-form">
+            <h2>➕ બિલ્ડિંગ / સોસાયટી / દુકાન ઉમેરો</h2>
+            <div class="form-row">
+              <select id="new-place-type">
+                <option value="building">🏢 બિલ્ડિંગ</option>
+                <option value="society">🏘️ સોસાયટી</option>
+                <option value="shop">🏪 દુકાન</option>
+              </select>
+              <input id="new-place-name" type="text" placeholder="નામ લખો *" required />
+            </div>
+            <input id="new-place-wings" type="text" placeholder="વિંગ / ગલી (જેમ કે A, B અથવા 1, 2)" />
+            <button type="submit" class="btn-primary full">ઉમેરો</button>
+          </form>
+          <div id="directory-list" class="stack-list"></div>
+        </div>
+
+        <!-- Settings Tab -->
+        <div id="tab-settings" class="tab-panel">
+          <div class="card stack-form">
+            <h2>🎨 રંગ અને થીમ (તમારા ફોન માટે)</h2>
+            <div class="mode-switch">
+              <button type="button" class="theme-btn active" data-theme="light">સફેદ</button>
+              <button type="button" class="theme-btn" data-theme="cream">ક્રીમ</button>
+              <button type="button" class="theme-btn" data-theme="dark">ડાર્ક</button>
+            </div>
+            <label class="field-label">મુખ્ય રંગ પસંદ કરો</label>
+            <div id="accent-swatches" class="swatch-row"></div>
+            <label class="field-label">અક્ષરની સાઇઝ: <span id="font-size-val">100%</span></label>
+            <input id="font-size-slider" type="range" min="88" max="122" value="100" />
+          </div>
+
+          <div class="card stack-form">
+            <h2>⚙️ એપ અને સિંક</h2>
+            <div id="locked-group-info" class="info-box"></div>
+            <button type="button" id="btn-sync-now" class="btn-primary full">🔄 Google Sheet સાથે સિંક કરો</button>
+            <a class="btn-outline full center-link" href="https://github.com/nakulsali4-code/Preet-News-Paper-/releases/latest" target="_blank" rel="noopener noreferrer">
+              📲 Android APK ડાઉનલોડ કરો
+            </a>
+            <button type="button" id="btn-logout" class="btn-danger full">બહાર નીકળો (Logout)</button>
+          </div>
+        </div>
+      </main>
+
+      <nav class="bottom-nav">
+        <button type="button" class="nav-item active" data-tab="dashboard"><span>📊</span><small>ડેશબોર્ડ</small></button>
+        <button type="button" class="nav-item" data-tab="entry"><span>➕</span><small>એન્ટ્રી</small></button>
+        <button type="button" class="nav-item" data-tab="history"><span>🕘</span><small>ઇતિહાસ</small></button>
+        <button type="button" class="nav-item" data-tab="directory"><span>🏢</span><small>બિલ્ડિંગ</small></button>
+        <button type="button" class="nav-item" data-tab="settings"><span>⚙️</span><small>સેટિંગ</small></button>
+      </nav>
+    </section>
+  </div>
+
+  <!-- WhatsApp Confirmation Modal -->
+  <div id="wa-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>WhatsApp પર મોકલો?</h3>
+      <pre id="wa-preview" class="wa-preview"></pre>
+      <p id="wa-group-note" class="wa-group-note"></p>
+      <button type="button" id="wa-send-btn" class="btn-success full">WhatsApp પર મોકલો</button>
+      <button type="button" id="wa-open-group-btn" class="btn-outline full hidden">🔒 લોક કરેલું ગ્રુપ ખોલો</button>
+      <button type="button" id="wa-close-btn" class="btn-text full">પછી</button>
+    </div>
+  </div>
+
+  <!-- Line Switcher Modal -->
+  <div id="line-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>લાઇન પસંદ કરો</h3>
+      <div class="stack-list">
+        <button type="button" class="line-pick-btn golden" data-line="GOLDEN LINE">GOLDEN LINE (ગોલ્ડન)</button>
+        <button type="button" class="line-pick-btn silver" data-line="SILVER LINE">SILVER LINE (સિલ્વર)</button>
+        <button type="button" class="line-pick-btn society" data-line="SOCIETY LINE">SOCIETY LINE (સોસાયટી)</button>
+      </div>
+      <button type="button" id="line-close-btn" class="btn-text full">રદ</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

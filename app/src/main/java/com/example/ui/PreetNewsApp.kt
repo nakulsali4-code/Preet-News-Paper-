@@ -147,9 +147,17 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.ui.theme.PreetNewsTheme
+import com.example.ui.theme.PreetNewsTheme
 import com.example.ui.theme.RichRainbowColors
 import com.example.ui.theme.SlateBg
 import com.example.ui.theme.SlateText
+import com.example.ui.theme.bottomBarContainerColor
+import com.example.ui.theme.bottomBarIndicatorColor
+import com.example.ui.theme.bottomBarSelectedColor
+import com.example.ui.theme.bottomBarUnselectedColor
+import com.example.ui.theme.effectivePrimaryColor
+import com.example.ui.theme.headerBrush
+import com.example.ui.theme.scaffoldBgColor
 import com.example.ui.theme.bottomBarContainerColor
 import com.example.ui.theme.bottomBarIndicatorColor
 import com.example.ui.theme.bottomBarSelectedColor
